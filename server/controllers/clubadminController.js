@@ -13,7 +13,7 @@ export const getAdminClub = async (req, res) => {
     // Search for a club where the clubadmin_id matches AND status is 'aprove'
     const club = await Club.findOne({ 
         clubadmin_id: adminId,
-        status: 'aprove' 
+        status: 'approved' 
     })
       .populate('membership')
       .populate('event')

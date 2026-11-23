@@ -1,6 +1,6 @@
 import express from "express";
 
-import { createClub } from "../controllers/clubController.js";
+import { createClub, getClubById } from "../controllers/clubController.js";
 
 import {
   verifyToken,
@@ -15,5 +15,6 @@ router.post(
   verifyRole("Club Admin"),
   createClub
 );
+router.get('/:id', getClubById);
 
 export default router;

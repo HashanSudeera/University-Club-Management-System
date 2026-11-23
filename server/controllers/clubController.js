@@ -1,5 +1,6 @@
 import Club from "../models/ClubPage.js";
 import getNextSequence from "../utils/generateId.js";
+import mongoose from "mongoose";
 
 export const createClub = async (req, res) => {
   try {
@@ -54,5 +55,33 @@ export const createClub = async (req, res) => {
       success: false,
       message: "Server error"
     });
+  }
+};
+
+
+
+export const getClubById = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    // Supports finding by MongoDB _id OR your custom club_id (e.g., "CLB001")
+    const query = mongoose.Types.ObjectId.isValid(id)
+      ? { _id: id }
+      : { club_id: id };
+
+    const club = await Club.findOne(query)
+      .populate("createdBy", "name email")
+      .populate("membership")
+      .populate("event")
+      .populate("announcement")
+      .populate("club_post");
+
+    if (!club) {
+      return res.status(404).json({ message: "Club not found" });
+    }
+
+    res.status(200).json(club);
+  } catch (error) {
+    res.status(500).json({ message: "Server error", error: error.message });
   }
 };
