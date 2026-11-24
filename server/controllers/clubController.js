@@ -1,4 +1,5 @@
 import Club from "../models/ClubPage.js";
+import ClubPost from "../models/ClubPost.js";
 import getNextSequence from "../utils/generateId.js";
 import mongoose from "mongoose";
 
@@ -83,5 +84,80 @@ export const getClubById = async (req, res) => {
     res.status(200).json(club);
   } catch (error) {
     res.status(500).json({ message: "Server error", error: error.message });
+  }
+};
+
+
+/** POST: http://localhost:4000/api/clubs/CLB-0001/posts
+ * @param: {
+  "post_title": "Robotics Workshop Highlights",
+  "description": "Thank you to everyone who joined our embedded systems and Arduino workshop!",
+  "post_image": "https://example.com/posts/robotics-workshop.jpg"
+}
+*/
+export const uploadClubPost = async (req, res) => {
+  try {
+    const body = req.body || {};
+    const clubIdentifier = req.params.id || req.params.clubId || body.club_id;
+    const { post_title, description, post_image, publish_date } = body;
+    const imagePath = req.file ? req.file.path : post_image;
+
+    // 1. Validate required fields
+    if (!clubIdentifier) {
+      return res.status(400).json({
+        success: false,
+        message: "Club ID is required"
+      });
+    }
+
+    if (!post_title || !post_title.trim()) {
+      return res.status(400).json({
+        success: false,
+        message: "Post title is required"
+      });
+    }
+
+    // 2. Find the club by MongoDB _id or custom club_id
+    const query = mongoose.Types.ObjectId.isValid(clubIdentifier)
+      ? { _id: clubIdentifier }
+      : { club_id: clubIdentifier };
+
+    const club = await Club.findOne(query);
+    if (!club) {
+      return res.status(404).json({
+        success: false,
+        message: "Club not found"
+      });
+    }
+
+    // 3. Generate custom post ID and create ClubPost
+    const postId = await getNextSequence("post_id", "PST");
+
+    const newPost = await ClubPost.create({
+      post_id: postId,
+      post_title: post_title.trim(),
+      description,
+      post_image: imagePath,
+      ...(publish_date && { publish_date })
+    });
+
+    // 4. Link post to the club's club_post array
+    club.club_post.push(newPost._id);
+    await club.save();
+
+    // 5. Send response
+    res.status(201).json({
+      success: true,
+      message: "Club post uploaded successfully",
+      data: newPost
+    });
+  } catch (error) {
+    console.error("Error uploading club post:", error);
+
+    res.status(500).json({
+      success: false,
+      message: "Server error",
+      error: error.message
+    });
   }
 };

@@ -4,7 +4,7 @@ import "./index.css";
 //pages
 import Register from "./pages/Register";
 import Login from "./pages/Login";
-import ClubAdminDashboard from "./pages/clubAdmin/ClubAdminDashboard";
+import ClubAdminDashboard from "./pages/clubAdmin/clubAdminDashboard";
 import ClubMamberDashboard from "./pages/clubMember/ClubMemberDashboard";
 import PrivateRoute from "./components/PrivateRoute";
 import PublicRoute from "./components/PublicRoute";
@@ -80,7 +80,7 @@ function App() {
           />
 
           <Route
-            path="/club"
+            path="/club/:id"
             element={
               <PrivateRoute>
                 <ClubPage />
@@ -175,6 +175,7 @@ function App() {
               </PrivateRoute>
             } 
           />
+          
         </Routes>
       </AuthProvider>
     </BrowserRouter>
