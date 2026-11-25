@@ -23,6 +23,8 @@ app.use(
 );
 app.use(cookieParser());
 app.use(express.json());
+app.use("/tickets", express.static("tickets"));
+app.use("/uploads", express.static("uploads"));
 
 //mmiddleware
 app.use((req, res, next) => {

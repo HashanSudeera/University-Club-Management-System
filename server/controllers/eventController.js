@@ -1,12 +1,23 @@
 import Event from "../models/Event.js";
 import EventRegister from "../models/EventRegister.js";
+import getNextSequence from "../utils/generateId.js";
 
 // Create Event
 export const createEvent = async (req, res) => {
   try {
-    const { date, location, title, poster_path, capacity, status, type } = req.body;
+    const { club_id, date, location, title, capacity, status, type } = req.body;
+
+    // Check if poster was uploaded via multer or passed as string
+    const poster_path = req.file 
+      ? `/uploads/events/${req.file.filename}` 
+      : req.body.poster_path;
+
+    // Auto-generate sequential event ID (EVT-0001, EVT-0002, etc.)
+    const event_id = await getNextSequence("event_id", "EVT");
 
     const newEvent = new Event({
+      event_id,
+      club_id,          // 👈 Added club_id here!
       createdBy: req.user.id,
       date,
       location,
@@ -23,7 +34,6 @@ export const createEvent = async (req, res) => {
     res.status(500).json({ success: false, message: error.message });
   }
 };
-
 // Get All Events
 export const getAllEvents = async (req, res) => {
   try {
