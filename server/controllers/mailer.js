@@ -1,115 +1,185 @@
 import nodemailer from 'nodemailer';
 import Mailgen from 'mailgen';
 
-import {EMAIL , PASSWORD} from '../config.js';
+import { EMAIL, PASSWORD } from '../config.js';
 
+const MailGenerator = new Mailgen({
+  theme: 'default',
+  product: {
+    name: 'ClubLink University',
+    link: 'https://mailgen.js/',
+  },
+});
 
-// https://ethereal.email/create
-let nodeConfig = {
-    host: "smtp.ethereal.email",
+const isCustomSmtpOrGmail = () =>
+  Boolean(process.env.SMTP_HOST) ||
+  Boolean(EMAIL && EMAIL.toLowerCase().endsWith('@gmail.com'));
+
+const createPrimaryTransporter = () => {
+  if (!EMAIL || !PASSWORD) return null;
+
+  if (process.env.SMTP_HOST) {
+    return nodemailer.createTransport({
+      host: process.env.SMTP_HOST,
+      port: Number(process.env.SMTP_PORT) || 587,
+      secure: process.env.SMTP_SECURE === 'true',
+      auth: { user: EMAIL, pass: PASSWORD },
+    });
+  }
+
+  if (EMAIL.toLowerCase().endsWith('@gmail.com')) {
+    return nodemailer.createTransport({
+      service: 'gmail',
+      auth: { user: EMAIL, pass: PASSWORD },
+    });
+  }
+
+  return nodemailer.createTransport({
+    host: 'smtp.ethereal.email',
     port: 587,
-    secure: false, // true for 465, false for other ports
+    secure: false,
+    auth: { user: EMAIL, pass: PASSWORD },
+  });
+};
+
+let cachedFallbackTransporter = null;
+let cachedFallbackUser = null;
+
+const getFallbackEtherealTransporter = async () => {
+  if (cachedFallbackTransporter && cachedFallbackUser) {
+    return { transporter: cachedFallbackTransporter, from: cachedFallbackUser };
+  }
+
+  const testAccount = await nodemailer.createTestAccount();
+  cachedFallbackUser = testAccount.user;
+  cachedFallbackTransporter = nodemailer.createTransport({
+    host: testAccount.smtp.host,
+    port: testAccount.smtp.port,
+    secure: testAccount.smtp.secure,
     auth: {
-        user: EMAIL, // generated ethereal user
-        pass: PASSWORD, // generated ethereal password
+      user: testAccount.user,
+      pass: testAccount.pass,
+    },
+  });
+
+  console.info(`Ethereal fallback account created: ${testAccount.user}`);
+  return { transporter: cachedFallbackTransporter, from: cachedFallbackUser };
+};
+
+const sendEmail = async ({ to, subject, html }) => {
+  const primary = createPrimaryTransporter();
+
+  if (primary) {
+    try {
+      const info = await primary.sendMail({ from: EMAIL, to, subject, html });
+      const previewUrl = nodemailer.getTestMessageUrl(info) || undefined;
+      if (previewUrl) console.info('Email preview URL:', previewUrl);
+      return { info, previewUrl };
+    } catch (error) {
+      // Recover automatically when stored Ethereal test credentials have expired (535 EAUTH)
+      if (error?.code === 'EAUTH' && !isCustomSmtpOrGmail()) {
+        console.warn(
+          'Configured Ethereal credentials failed authentication; generating a fresh Ethereal test account.'
+        );
+      } else {
+        throw error;
+      }
     }
-}
+  }
 
-let transporter = nodemailer.createTransport(nodeConfig);
+  const { transporter: fallback, from } = await getFallbackEtherealTransporter();
+  const info = await fallback.sendMail({ from, to, subject, html });
+  const previewUrl = nodemailer.getTestMessageUrl(info) || undefined;
+  if (previewUrl) console.info('Email preview URL:', previewUrl);
+  return { info, previewUrl };
+};
 
-let MailGenerator = new Mailgen({
-    theme: "default",
-    product : {
-        name: "ClubLink University",
-        link: 'https://mailgen.js/',
-        // Optional: you can add a logo here
-        // logo: 'https://your-logo-url.png'
-    }
-})
-
-/** POST: http://localhost:8080/api/registerMail 
+/** POST: http://localhost:4000/api/auth/registermail
  * @param: {
   "username" : "example123",
-  "userEmail" : "admin123",
+  "userEmail" : "student@univ.ac.lk"
 }
 */
 export const registerMail = async (req, res) => {
-    const { username, userEmail } = req.body;
-
-    // Mailgen Email Body for Registration
-    let response = {
-        body: {
-            name: username || 'User',
-            intro: [
-                'Welcome to the ClubLink University System! We are very excited to have you on board.',
-                'Your account has been successfully created. You can now explore university clubs, manage your memberships, and stay updated on the latest events.'
-            ],
-            action: {
-                instructions: 'To get started, please click the button below to log into your account:',
-                button: {
-                    color: '#011d3f', // Keeping your original theme color
-                    text: 'Login to your account',
-                    link: 'http://localhost:5173/login'
-                }
-            },
-            outro: 'If you have any questions or need assistance, feel free to reply directly to this email.'
-        }
-    };
-
-    const emailBody = MailGenerator.generate(response);
-
-    let message = {
-        from : EMAIL,
-        to: userEmail,
-        subject : "Registration Successful",
-        html : emailBody
+  try {
+    const { username, userEmail } = req.body || {};
+    if (!userEmail) {
+      return res.status(400).json({ error: 'userEmail is required' });
     }
 
-    // send mail
-    transporter.sendMail(message)
-        .then(() => {
-            return res.status(200).send({ msg: "You should receive an email from us."})
-        })
-        .catch(error => res.status(500).send({ error }))
-}
+    const emailBody = MailGenerator.generate({
+      body: {
+        name: username || 'User',
+        intro: [
+          'Welcome to the ClubLink University System! We are very excited to have you on board.',
+          'Your account has been successfully created. You can now explore university clubs, manage your memberships, and stay updated on the latest events.',
+        ],
+        action: {
+          instructions: 'To get started, please click the button below to log into your account:',
+          button: {
+            color: '#011d3f',
+            text: 'Login to your account',
+            link: 'http://localhost:5173/login',
+          },
+        },
+        outro: 'If you have any questions or need assistance, feel free to reply directly to this email.',
+      },
+    });
 
+    const { previewUrl } = await sendEmail({
+      to: userEmail,
+      subject: 'Registration Successful',
+      html: emailBody,
+    });
 
-/** POST: http://localhost:4000/api/auth/send-otp 
+    return res.status(200).send({
+      msg: 'You should receive an email from us.',
+      ...(previewUrl && { previewUrl }),
+    });
+  } catch (error) {
+    console.error('Email error:', error);
+    return res.status(500).send({ error: error.message || 'Failed to send email' });
+  }
+};
+
+/** POST: http://localhost:4000/api/auth/sendOTPMail
  * @param: {
   "userEmail" : "student@univ.ac.lk",
   "otp" : "123456"
 }
 */
 export const sendOTPMail = async (req, res) => {
-    const { userEmail, otp } = req.body;
+  try {
+    const { userEmail, otp } = req.body || {};
+    if (!userEmail || !otp) {
+      return res.status(400).json({ error: 'userEmail and otp are required' });
+    }
 
-    // Mailgen Email Body for OTP
-    let response = {
-        body: {
-            name: 'User',
-            intro: 'We received a request to verify your account or reset your password.',
-            dictionary: {
-                'Verification Code': otp
-            },
-            outro: 'This code will expire in **5 minutes**. If you did not request this, you can safely ignore this email.'
-        }
-    };
+    const emailBody = MailGenerator.generate({
+      body: {
+        name: 'User',
+        intro: 'We received a request to verify your account or reset your password.',
+        dictionary: {
+          'Verification Code': otp,
+        },
+        outro: 'This code will expire in **5 minutes**. If you did not request this, you can safely ignore this email.',
+      },
+    });
 
-    const emailBody = MailGenerator.generate(response);
+    const { previewUrl } = await sendEmail({
+      to: userEmail,
+      subject: 'Password Reset OTP',
+      html: emailBody,
+    });
 
-    let message = {
-        from: EMAIL,
-        to: userEmail,
-        subject: "Password Reset OTP",
-        html: emailBody
-    };
+    return res.status(200).send({
+      msg: 'OTP Email sent successfully.',
+      ...(previewUrl && { previewUrl }),
+    });
+  } catch (error) {
+    console.error('Email error:', error);
+    return res.status(500).send({ error: error.message || 'Failed to send email' });
+  }
+};
 
-    transporter.sendMail(message)
-        .then(() => {
-            return res.status(200).send({ msg: "OTP Email sent successfully." });
-        })
-        .catch(error => {
-            console.error("Email error:", error);
-            return res.status(500).send({ error: "Failed to send email" });
-        });
-}
+
