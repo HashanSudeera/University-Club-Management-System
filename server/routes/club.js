@@ -1,6 +1,17 @@
 import express from "express";
 
-import { createClub, getClubById, uploadClubPost } from "../controllers/clubController.js";
+import {
+  createClub,
+  getClubById,
+  updateClub,
+  updateClubBanner,
+  updateClubLogo,
+  uploadClubPost,
+  updateClubPost,
+  deleteClubPost,
+  updateClubMemberRole,
+  removeClubMember
+} from "../controllers/clubController.js";
 
 import {
   verifyToken,
@@ -16,11 +27,55 @@ router.post(
   createClub
 );
 router.get('/:id', getClubById);
+router.put(
+  "/:id",
+  verifyToken,
+  verifyRole("Club Admin"),
+  updateClub
+);
+router.put(
+  "/:id/banner",
+  verifyToken,
+  verifyRole("Club Admin"),
+  updateClubBanner
+);
+router.put(
+  "/:id/logo",
+  verifyToken,
+  verifyRole("Club Admin"),
+  updateClubLogo
+);
+
+router.patch(
+  "/:id/members/:membershipId/role",
+  verifyToken,
+  verifyRole("Club Admin"),
+  updateClubMemberRole
+);
+router.delete(
+  "/:id/members/:membershipId",
+  verifyToken,
+  verifyRole("Club Admin"),
+  removeClubMember
+);
+
 router.post(
   "/:id/posts",
   verifyToken,
   verifyRole("Club Admin"),
   uploadClubPost
+);
+router.put(
+  "/:id/posts/:postId",
+  verifyToken,
+  verifyRole("Club Admin"),
+  updateClubPost
+);
+router.delete(
+  "/:id/posts/:postId",
+  verifyToken,
+  verifyRole("Club Admin"),
+  deleteClubPost
 );
 
 export default router;

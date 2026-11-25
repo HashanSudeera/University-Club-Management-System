@@ -1,22 +1,36 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import axios from 'axios';
+import toast, { Toaster } from 'react-hot-toast';
+import { Pencil, Trash2, Image as ImageIcon, X, Eye, Edit3 } from 'lucide-react';
 import TopNavbar from '../components/Dashboard/TopNavbar';
 import SideNavbar from '../components/Dashboard/SideNavbar';
 import ImageUploadModal from '../components/ImageUploadModal';
+import { useAuth } from '../context/AuthContext';
 
 const API_BASE_URL = 'http://localhost:4000';
 
 // Roles allowed to see the Edit Mode switch
 const ADMIN_ROLES = ['ADMIN', 'Club Admin', 'PRESIDENT', 'OWNER'];
 
-// Helper to handle both full URLs and relative backend paths (e.g., "uploads/banner.jpg")
+// Helper to handle full URLs, data URLs, and relative backend paths (e.g., "uploads/banner.jpg")
 const getImageUrl = (path, fallback = '') => {
   if (!path) return fallback;
-  if (path.startsWith('http://') || path.startsWith('https://') || path.startsWith('/')) {
+  if (
+    path.startsWith('http://') ||
+    path.startsWith('https://') ||
+    path.startsWith('/') ||
+    path.startsWith('data:')
+  ) {
     return path;
   }
   return `${API_BASE_URL}/${path}`;
+};
+
+// Extract CSS object/background position from optional #pos=x,y URL hash
+const getImagePosition = (path) => {
+  const match = String(path || '').match(/#pos=(\d+(?:\.\d+)?),(\d+(?:\.\d+)?)$/);
+  return match ? `${match[1]}% ${match[2]}%` : '50% 50%';
 };
 
 // Helper to get initials from a name
@@ -50,38 +64,53 @@ const getCurrentUser = () => {
 
 function ClubPage() {
   const { id } = useParams();
+  const { auth } = useAuth();
 
   const [club, setClub] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+
+  // Create Post states
+  const [postTitle, setPostTitle] = useState('');
   const [postText, setPostText] = useState('');
+  const [postImage, setPostImage] = useState('');
+  const [imageModalTarget, setImageModalTarget] = useState(null); // null | 'create' | 'edit'
+  const [isPublishing, setIsPublishing] = useState(false);
+
+  // Edit & Delete Post modal states
+  const [editingPost, setEditingPost] = useState(null);
+  const [editForm, setEditForm] = useState({ post_title: '', description: '', post_image: '' });
+  const [isUpdatingPost, setIsUpdatingPost] = useState(false);
+
+  const [deletingPost, setDeletingPost] = useState(null);
+  const [isDeletingPost, setIsDeletingPost] = useState(false);
 
   // Always starts in Public View (false)
   const [isEditMode, setIsEditMode] = useState(false);
 
   // Modal states
   const [showBannerModal, setShowBannerModal] = useState(false);
-  const [showPostMediaModal, setShowPostMediaModal] = useState(false);
+  const [showLogoModal, setShowLogoModal] = useState(false);
 
-  const currentUser = useMemo(() => getCurrentUser(), []);
+  const token = auth?.accessToken || localStorage.getItem('token');
+  const currentUser = useMemo(() => auth?.user || getCurrentUser(), [auth?.user]);
 
   useEffect(() => {
-    // Reset to Public View whenever switching to a different club
-    setIsEditMode(false);
-
     const fetchClub = async () => {
       try {
         setLoading(true);
         setError('');
-        const token = localStorage.getItem('token');
 
         const res = await axios.get(`${API_BASE_URL}/api/clubs/${id}`, {
           headers: token ? { Authorization: `Bearer ${token}` } : {},
         });
 
+        setIsEditMode(false);
         setClub(res.data);
       } catch (err) {
-        setError(err.response?.data?.message || 'Failed to load club details.');
+        const msg = err.response?.data?.message || 'Failed to load club details.';
+        setError(msg);
+        toast.error(msg);
       } finally {
         setLoading(false);
       }
@@ -90,57 +119,181 @@ function ClubPage() {
     if (id) {
       fetchClub();
     }
-  }, [id]);
+  }, [id, token]);
 
-  // Determine if the current user is a Club Admin
+  // Determine if the current user is the club owner or assigned Club Admin
   const isClubAdmin = useMemo(() => {
     if (!club || !currentUser) return false;
 
     const currentUserId = currentUser._id || currentUser.id || currentUser.userId;
-    if (!currentUserId) return false;
 
-    // 1. Check if user is the club creator
-    const creatorId = typeof club.createdBy === 'object' ? club.createdBy?._id : club.createdBy;
-    if (creatorId && String(creatorId) === String(currentUserId)) {
+    // 1. Check if user is the assigned club admin (clubadmin_id matches user_id)
+    if (club.clubadmin_id && currentUser.user_id && club.clubadmin_id === currentUser.user_id) {
       return true;
     }
 
-    // 2. Check if user has an admin role in club.membership
+    // 2. Check if user is the club creator
+    const creatorId = typeof club.createdBy === 'object' ? club.createdBy?._id : club.createdBy;
+    if (creatorId && currentUserId && String(creatorId) === String(currentUserId)) {
+      return true;
+    }
+
+    // 3. Check if user has an admin role in club.membership
     const membersList = club.membership || [];
     const userMembership = membersList.find((m) => {
-      const memberUserId = typeof m.user === 'object' ? m.user?._id : m.user || m.userId;
-      return memberUserId && String(memberUserId) === String(currentUserId);
+      const rawUser = m.user_id || m.user || m.userId;
+      const memberUserId = typeof rawUser === 'object' ? rawUser?._id : rawUser;
+      return memberUserId && currentUserId && String(memberUserId) === String(currentUserId);
     });
 
-    if (userMembership?.role && ADMIN_ROLES.includes(userMembership.role.toUpperCase())) {
+    const memberRole = userMembership?.club_role || userMembership?.role;
+    if (memberRole && ADMIN_ROLES.map((r) => r.toUpperCase()).includes(memberRole.toUpperCase())) {
       return true;
     }
 
     return false;
   }, [club, currentUser]);
 
-  // Edit controls only render if user is a Club Admin AND Edit Mode is active
+  // Edit controls only render if user is the club owner/admin AND Edit Mode is active
   const canEdit = isClubAdmin && isEditMode;
 
-  // Text-only post publish
-  const handlePublishPost = async () => {
-    if (!postText.trim() || !club || !canEdit) return;
+  const handleToggleEditMode = (nextMode) => {
+    const target = typeof nextMode === 'boolean' ? nextMode : !isEditMode;
+    if (target === isEditMode) return;
+
+    setIsEditMode(target);
+    if (target) {
+      toast.success('Edit Mode enabled', { id: 'view-mode-toast' });
+    } else {
+      toast.success('Switched to Public View', { id: 'view-mode-toast' });
+    }
+  };
+
+  // Upload Club Post -> POST /api/clubs/:id/posts
+  const handlePublishPost = async (e) => {
+    if (e) e.preventDefault();
+    if (!club || !canEdit) return;
+
+    if (!postTitle.trim()) {
+      toast.error('Please enter a post title.');
+      return;
+    }
+
+    if (!token) {
+      toast.error('Please log in as the club admin to publish a post.');
+      return;
+    }
 
     try {
-      const token = localStorage.getItem('token');
+      setIsPublishing(true);
       const res = await axios.post(
-        `${API_BASE_URL}/api/content/posts/${club._id}`,
-        { content: postText.trim() },
-        { headers: token ? { Authorization: `Bearer ${token}` } : {} }
+        `${API_BASE_URL}/api/clubs/${club._id}/posts`,
+        {
+          post_title: postTitle.trim(),
+          description: postText.trim(),
+          ...(postImage.trim() && { post_image: postImage.trim() }),
+        },
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+
+      const createdPost = res.data?.data || res.data;
+      setClub((prev) => ({
+        ...prev,
+        club_post: [createdPost, ...(prev.club_post || [])],
+      }));
+      setPostTitle('');
+      setPostText('');
+      setPostImage('');
+      toast.success(res.data?.message || 'Club post uploaded successfully!');
+    } catch (err) {
+      console.error('Failed to publish post:', err);
+      toast.error(err.response?.data?.message || 'Failed to publish club post.');
+    } finally {
+      setIsPublishing(false);
+    }
+  };
+
+  // Open Edit Post Modal
+  const openEditModal = (post) => {
+    setEditingPost(post);
+    setEditForm({
+      post_title: post.post_title || '',
+      description: post.description || post.content || post.caption || '',
+      post_image: post.post_image || post.image_path || post.image || '',
+    });
+  };
+
+  // Save Edited Club Post -> PUT /api/clubs/:id/posts/:postId
+  const handleUpdatePost = async (e) => {
+    e.preventDefault();
+    if (!club || !editingPost || !canEdit) return;
+
+    if (!editForm.post_title.trim()) {
+      toast.error('Post title cannot be empty.');
+      return;
+    }
+
+    if (!token) {
+      toast.error('Authentication required to update posts.');
+      return;
+    }
+
+    try {
+      setIsUpdatingPost(true);
+      const res = await axios.put(
+        `${API_BASE_URL}/api/clubs/${club._id}/posts/${editingPost._id}`,
+        {
+          post_title: editForm.post_title.trim(),
+          description: editForm.description.trim(),
+          post_image: editForm.post_image.trim(),
+        },
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+
+      const updatedPost = res.data?.data || res.data;
+      setClub((prev) => ({
+        ...prev,
+        club_post: (prev.club_post || []).map((p) =>
+          p._id === editingPost._id ? updatedPost : p
+        ),
+      }));
+      setEditingPost(null);
+      toast.success(res.data?.message || 'Club post updated successfully!');
+    } catch (err) {
+      console.error('Failed to update post:', err);
+      toast.error(err.response?.data?.message || 'Failed to update club post.');
+    } finally {
+      setIsUpdatingPost(false);
+    }
+  };
+
+  // Confirm Delete Club Post -> DELETE /api/clubs/:id/posts/:postId
+  const handleConfirmDeletePost = async () => {
+    if (!club || !deletingPost || !canEdit) return;
+
+    if (!token) {
+      toast.error('Authentication required to delete posts.');
+      return;
+    }
+
+    try {
+      setIsDeletingPost(true);
+      const res = await axios.delete(
+        `${API_BASE_URL}/api/clubs/${club._id}/posts/${deletingPost._id}`,
+        { headers: { Authorization: `Bearer ${token}` } }
       );
 
       setClub((prev) => ({
         ...prev,
-        club_post: [res.data, ...(prev.club_post || [])],
+        club_post: (prev.club_post || []).filter((p) => p._id !== deletingPost._id),
       }));
-      setPostText('');
+      setDeletingPost(null);
+      toast.success(res.data?.message || 'Club post deleted successfully!');
     } catch (err) {
-      console.error('Failed to publish post:', err);
+      console.error('Failed to delete post:', err);
+      toast.error(err.response?.data?.message || 'Failed to delete club post.');
+    } finally {
+      setIsDeletingPost(false);
     }
   };
 
@@ -177,11 +330,14 @@ function ClubPage() {
 
   const announcements = club.announcement || [];
   const events = club.event || [];
-  const activities = club.club_post || [];
+  const activities = [...(club.club_post || [])].sort(
+    (a, b) => new Date(b.publish_date || b.createdAt || 0) - new Date(a.publish_date || a.createdAt || 0)
+  );
   const members = club.membership || [];
 
   return (
     <div className="min-h-screen bg-[#eef1f6] font-sans flex flex-col">
+      <Toaster position="top-right" reverseOrder={false} />
       {/* Top Navigation */}
       <TopNavbar />
 
@@ -213,22 +369,24 @@ function ClubPage() {
 
                 {/* Toggle Switch */}
                 <div className="flex items-center gap-3">
-                  <span
-                    onClick={() => setIsEditMode(false)}
-                    className={`text-xs font-semibold cursor-pointer transition-colors ${
-                      !isEditMode ? 'text-[#0b1b32]' : 'text-gray-400'
+                  <button
+                    type="button"
+                    onClick={() => handleToggleEditMode(false)}
+                    className={`flex items-center gap-1 text-xs font-semibold cursor-pointer transition-colors ${
+                      !isEditMode ? 'text-[#0b1b32]' : 'text-gray-400 hover:text-gray-600'
                     }`}
                   >
+                    <Eye className="w-3.5 h-3.5" />
                     Public View
-                  </span>
+                  </button>
 
                   <button
                     type="button"
                     role="switch"
                     aria-checked={isEditMode}
-                    aria-label="Toggle Edit Mode"
-                    onClick={() => setIsEditMode((prev) => !prev)}
-                    className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors duration-200 ease-in-out focus:outline-none cursor-pointer ${
+                    aria-label="Toggle Public View and Edit Mode"
+                    onClick={() => handleToggleEditMode()}
+                    className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-[#0b1b32]/30 cursor-pointer ${
                       isEditMode ? 'bg-[#0b1b32]' : 'bg-gray-300'
                     }`}
                   >
@@ -239,14 +397,16 @@ function ClubPage() {
                     />
                   </button>
 
-                  <span
-                    onClick={() => setIsEditMode(true)}
-                    className={`text-xs font-semibold cursor-pointer transition-colors ${
-                      isEditMode ? 'text-[#0b1b32]' : 'text-gray-400'
+                  <button
+                    type="button"
+                    onClick={() => handleToggleEditMode(true)}
+                    className={`flex items-center gap-1 text-xs font-semibold cursor-pointer transition-colors ${
+                      isEditMode ? 'text-[#0b1b32]' : 'text-gray-400 hover:text-gray-600'
                     }`}
                   >
+                    <Edit3 className="w-3.5 h-3.5" />
                     Edit Mode
-                  </span>
+                  </button>
                 </div>
               </div>
             )}
@@ -255,9 +415,10 @@ function ClubPage() {
             <div className="rounded-2xl overflow-hidden shadow-sm border border-gray-200 bg-[#0b1b32]">
               {/* Banner Image */}
               <div
-                className="w-full h-52 md:h-[260px] bg-cover bg-center relative bg-slate-800"
+                className="w-full h-52 md:h-[260px] bg-cover relative bg-slate-800"
                 style={{
                   backgroundImage: `url('${getImageUrl(club.banner_path, '/sports.jpg')}')`,
+                  backgroundPosition: getImagePosition(club.banner_path),
                 }}
               >
                 <div className="absolute inset-0 bg-gradient-to-t from-[#0b1b32]/80 via-black/20 to-transparent" />
@@ -287,17 +448,33 @@ function ClubPage() {
               {/* Dark Navy Club Info Bar */}
               <div className="px-6 py-4 flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
                 <div className="flex items-center gap-4">
-                  <div className="w-14 h-14 rounded-full bg-white flex items-center justify-center shrink-0 shadow-md border-2 border-slate-700 overflow-hidden">
-                    {club.logo_path ? (
-                      <img
-                        src={getImageUrl(club.logo_path)}
-                        alt={club.club_name}
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <span className="text-sm font-extrabold text-[#0b1b32]">
-                        {getInitials(club.club_name)}
-                      </span>
+                  <div className="relative shrink-0">
+                    <div className="w-14 h-14 rounded-full bg-white flex items-center justify-center shadow-md border-2 border-slate-700 overflow-hidden">
+                      {club.logo_path ? (
+                        <img
+                          src={getImageUrl(club.logo_path)}
+                          alt={club.club_name}
+                          style={{ objectPosition: getImagePosition(club.logo_path) }}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <span className="text-sm font-extrabold text-[#0b1b32]">
+                          {getInitials(club.club_name)}
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Update Club Logo Button (Edit Mode Only) */}
+                    {canEdit && (
+                      <button
+                        type="button"
+                        onClick={() => setShowLogoModal(true)}
+                        title="Update Club Logo"
+                        aria-label="Update Club Logo"
+                        className="absolute -bottom-0.5 -right-0.5 w-6 h-6 rounded-full bg-white hover:bg-slate-100 text-[#0b1b32] border border-slate-300 shadow-md flex items-center justify-center transition-colors cursor-pointer"
+                      >
+                        <Pencil className="w-3 h-3" />
+                      </button>
                     )}
                   </div>
                   <div>
@@ -314,14 +491,20 @@ function ClubPage() {
                 <div className="flex flex-wrap items-center gap-5 w-full lg:w-auto justify-between lg:justify-end">
                   <div className="flex items-center gap-3">
                     <div className="flex -space-x-2">
-                      {members.slice(0, 3).map((m, idx) => (
-                        <div
-                          key={m._id || idx}
-                          className="w-7 h-7 rounded-full bg-sky-400 border-2 border-[#0b1b32] flex items-center justify-center text-[10px] font-bold text-[#0b1b32]"
-                        >
-                          {getInitials(m.user?.name || m.name || 'M')}
-                        </div>
-                      ))}
+                      {members.slice(0, 3).map((m, idx) => {
+                        const u = typeof m.user_id === 'object' ? m.user_id : m.user;
+                        const label = u?.firstName
+                          ? `${u.firstName} ${u.lastName || ''}`
+                          : u?.name || m.name || 'M';
+                        return (
+                          <div
+                            key={m._id || idx}
+                            className="w-7 h-7 rounded-full bg-sky-400 border-2 border-[#0b1b32] flex items-center justify-center text-[10px] font-bold text-[#0b1b32]"
+                          >
+                            {getInitials(label)}
+                          </div>
+                        );
+                      })}
                       {members.length > 3 && (
                         <div className="w-7 h-7 rounded-full bg-slate-700 border-2 border-[#0b1b32] flex items-center justify-center text-[10px] font-semibold text-white">
                           +{members.length - 3}
@@ -501,39 +684,80 @@ function ClubPage() {
 
                 {/* Create Post Box (Edit Mode Only) */}
                 {canEdit && (
-                  <div className="border border-gray-200 rounded-xl p-3.5 bg-[#fafbfd] mb-5">
+                  <form
+                    onSubmit={handlePublishPost}
+                    className="border border-gray-200 rounded-xl p-4 bg-[#fafbfd] mb-5 space-y-3"
+                  >
                     <div className="flex items-start gap-3">
-                      <div className="w-8 h-8 rounded-full bg-[#0b1b32] text-white flex items-center justify-center text-xs font-bold shrink-0">
-                        {getInitials(club.createdBy?.name || 'A')}
+                      <div className="w-8 h-8 rounded-full bg-[#0b1b32] text-white flex items-center justify-center text-xs font-bold shrink-0 mt-0.5">
+                        {getInitials(
+                          currentUser?.firstName
+                            ? `${currentUser.firstName} ${currentUser.lastName || ''}`
+                            : club.club_name
+                        )}
                       </div>
-                      <textarea
-                        rows="2"
-                        value={postText}
-                        onChange={(e) => setPostText(e.target.value)}
-                        placeholder="Share a club achievement, event highlight, or update..."
-                        className="w-full bg-transparent text-xs text-gray-700 placeholder-gray-400 resize-none focus:outline-none pt-1.5"
-                      />
+                      <div className="flex-1 space-y-2">
+                        <input
+                          type="text"
+                          value={postTitle}
+                          onChange={(e) => setPostTitle(e.target.value)}
+                          placeholder="Post title (e.g. Robotics Workshop Highlights)"
+                          className="w-full bg-white border border-gray-200 rounded-lg px-3 py-2 text-xs font-semibold text-[#0b1b32] placeholder-gray-400 focus:outline-none focus:border-[#0b1b32]"
+                        />
+                        <textarea
+                          rows="2"
+                          value={postText}
+                          onChange={(e) => setPostText(e.target.value)}
+                          placeholder="Share a club achievement, event highlight, or update..."
+                          className="w-full bg-white border border-gray-200 rounded-lg px-3 py-2 text-xs text-gray-700 placeholder-gray-400 resize-none focus:outline-none focus:border-[#0b1b32]"
+                        />
+                      </div>
                     </div>
-                    <div className="flex items-center justify-between mt-3 pt-2.5 border-t border-gray-200/70">
-                      <div className="flex items-center gap-4">
+
+                    {postImage.trim() && (
+                      <div className="relative pl-11">
+                        <img
+                          src={getImageUrl(postImage.trim())}
+                          alt="Post preview"
+                          className="w-full h-auto max-h-[500px] object-cover rounded-xl border border-gray-200"
+                          onError={(e) => {
+                            e.currentTarget.style.display = 'none';
+                          }}
+                        />
                         <button
-                          onClick={() => setShowPostMediaModal(true)}
-                          className="text-xs text-gray-500 hover:text-[#0b1b32] flex items-center gap-1 cursor-pointer"
+                          type="button"
+                          onClick={() => setPostImage('')}
+                          title="Remove image"
+                          className="absolute top-2 right-2 bg-black/60 hover:bg-black/80 text-white rounded-full p-1 cursor-pointer"
                         >
-                          <span>🖼️</span> Media
-                        </button>
-                        <button className="text-xs text-gray-500 hover:text-[#0b1b32] flex items-center gap-1 cursor-pointer">
-                          <span>🏆</span> Milestone
+                          <X className="w-3.5 h-3.5" />
                         </button>
                       </div>
+                    )}
+
+                    <div className="flex items-center justify-between pt-2.5 border-t border-gray-200/70">
                       <button
-                        onClick={handlePublishPost}
-                        className="bg-[#0b1b32] hover:bg-slate-800 text-white text-xs font-medium px-4 py-1.5 rounded-lg transition-colors cursor-pointer"
+                        type="button"
+                        onClick={() => setImageModalTarget('create')}
+                        className={`text-xs flex items-center gap-1.5 cursor-pointer px-2.5 py-1 rounded-md transition-colors ${
+                          postImage
+                            ? 'bg-blue-50 text-blue-700 font-semibold'
+                            : 'text-gray-500 hover:text-[#0b1b32]'
+                        }`}
                       >
-                        Publish
+                        <ImageIcon className="w-3.5 h-3.5" />
+                        {postImage ? 'Change Image' : 'Add Image'}
+                      </button>
+
+                      <button
+                        type="submit"
+                        disabled={isPublishing}
+                        className="bg-[#0b1b32] hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-medium px-4 py-1.5 rounded-lg transition-colors cursor-pointer"
+                      >
+                        {isPublishing ? 'Publishing...' : 'Publish Post'}
                       </button>
                     </div>
-                  </div>
+                  </form>
                 )}
 
                 {/* Activity Feed */}
@@ -543,37 +767,82 @@ function ClubPage() {
                   </div>
                 ) : (
                   <div className="space-y-4">
-                    {activities.map((post) => (
-                      <div key={post._id} className="border border-gray-100 rounded-xl p-4 bg-white">
-                        <div className="flex items-center justify-between mb-3">
-                          <div className="flex items-center gap-3">
-                            <div className="w-9 h-9 rounded-full bg-amber-100 text-amber-800 font-bold text-xs flex items-center justify-center">
-                              {getInitials(post.authorName || post.author?.name || club.club_name)}
+                    {activities.map((post) => {
+                      const postImageSrc = post.post_image || post.image_path || post.image;
+                      const postDate = post.publish_date || post.createdAt;
+                      const postDesc = post.description || post.content || post.caption;
+
+                      return (
+                        <div key={post._id} className="border border-gray-100 rounded-xl p-4 bg-white">
+                          <div className="flex items-start justify-between gap-3 mb-2.5">
+                            <div className="flex items-center gap-3">
+                              <div className="w-9 h-9 rounded-full bg-amber-100 text-amber-800 font-bold text-xs flex items-center justify-center shrink-0">
+                                {getInitials(post.authorName || post.author?.name || club.club_name)}
+                              </div>
+                              <div>
+                                <div className="flex items-center gap-2">
+                                  <h4 className="text-sm font-bold text-[#0b1b32] leading-tight">
+                                    {post.authorName || post.author?.name || club.club_name}
+                                  </h4>
+                                  {post.post_id && (
+                                    <span className="text-[10px] font-semibold bg-slate-100 text-slate-500 px-1.5 py-0.5 rounded">
+                                      {post.post_id}
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="text-[10px] uppercase tracking-wider text-gray-400 font-medium">
+                                  {postDate ? new Date(postDate).toLocaleDateString() : 'JUST NOW'}
+                                </p>
+                              </div>
                             </div>
-                            <div>
-                              <h4 className="text-sm font-bold text-[#0b1b32] leading-tight">
-                                {post.authorName || post.author?.name || club.club_name}
-                              </h4>
-                              <p className="text-[10px] uppercase tracking-wider text-gray-400 font-medium">
-                                {post.createdAt ? new Date(post.createdAt).toLocaleDateString() : 'JUST NOW'}
-                              </p>
-                            </div>
+
+                            {canEdit && (
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => openEditModal(post)}
+                                  title="Edit post"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-[#0b1b32] bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
+                                >
+                                  <Pencil className="w-3 h-3" />
+                                  Edit
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setDeletingPost(post)}
+                                  title="Delete post"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-red-600 bg-red-50 hover:bg-red-100 rounded-lg transition-colors cursor-pointer"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                  Delete
+                                </button>
+                              </div>
+                            )}
                           </div>
+
+                          {post.post_title && (
+                            <h5 className="text-sm font-bold text-[#0b1b32] mb-1">
+                              {post.post_title}
+                            </h5>
+                          )}
+
+                          {postDesc && (
+                            <p className="text-xs text-gray-600 leading-relaxed mb-3">
+                              {postDesc}
+                            </p>
+                          )}
+
+                          {postImageSrc && (
+                            <img
+                              src={getImageUrl(postImageSrc)}
+                              alt={post.post_title || 'Activity'}
+                              style={{ objectPosition: getImagePosition(postImageSrc) }}
+                              className="w-full h-auto max-h-[520px] object-cover rounded-xl border border-gray-100"
+                            />
+                          )}
                         </div>
-
-                        <p className="text-xs text-gray-600 leading-relaxed mb-3">
-                          {post.content || post.caption || post.description}
-                        </p>
-
-                        {(post.image_path || post.image) && (
-                          <img
-                            src={getImageUrl(post.image_path || post.image)}
-                            alt="Activity"
-                            className="w-full h-56 object-cover rounded-xl border border-gray-100"
-                          />
-                        )}
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -603,9 +872,12 @@ function ClubPage() {
                 ) : (
                   <div className="divide-y divide-gray-100">
                     {members.map((member, index) => {
-                      const memberName = member.user?.name || member.name || `Member ${index + 1}`;
-                      const memberEmail = member.user?.email || member.email || '';
-                      const memberRole = member.role || 'MEMBER';
+                      const u = typeof member.user_id === 'object' ? member.user_id : member.user;
+                      const memberName = u?.firstName
+                        ? `${u.firstName} ${u.lastName || ''}`.trim()
+                        : u?.name || member.name || `Member ${index + 1}`;
+                      const memberEmail = u?.email || member.email || '';
+                      const memberRole = member.club_role || member.role || 'MEMBER';
 
                       return (
                         <div key={member._id || index} className="py-3 flex items-center justify-between gap-3">
@@ -634,7 +906,7 @@ function ClubPage() {
                 <div className="mt-4 pt-3.5 border-t border-gray-100 flex items-center justify-between">
                   {canEdit ? (
                     <Link
-                      to={`/clubmanage/${club._id}`}
+                      to={`/clubmembermanage/${club._id}`}
                       className="text-xs font-semibold text-blue-600 hover:underline"
                     >
                       View Full Roster ({members.length})
@@ -665,27 +937,225 @@ function ClubPage() {
             uploadUrl={`${API_BASE_URL}/api/clubs/${club._id}/banner`}
             method="put"
             fieldName="banner"
-            onSuccess={(updatedClub) =>
-              setClub((prev) => ({ ...prev, banner_path: updatedClub.banner_path }))
-            }
+            initialImage={club.banner_path || ''}
+            previewVariant="banner"
+            onSuccess={(updatedClub) => {
+              const newBanner = updatedClub?.banner_path || updatedClub?.data?.banner_path;
+              if (newBanner) {
+                setClub((prev) => ({ ...prev, banner_path: newBanner }));
+              }
+              toast.success(updatedClub?.message || 'Club banner updated successfully!');
+            }}
           />
 
-          {/* 2. Upload Club Post with Media Modal */}
+          {/* 1b. Update Logo Modal */}
           <ImageUploadModal
-            isOpen={showPostMediaModal}
-            onClose={() => setShowPostMediaModal(false)}
-            title="Share Photo Post"
-            uploadUrl={`${API_BASE_URL}/api/content/posts/${club._id}`}
-            method="post"
-            fieldName="image"
-            showCaption={true}
-            initialCaption={postText}
-            onSuccess={(newPost) => {
-              setClub((prev) => ({
-                ...prev,
-                club_post: [newPost, ...(prev.club_post || [])],
-              }));
-              setPostText('');
+            isOpen={showLogoModal}
+            onClose={() => setShowLogoModal(false)}
+            title="Update Club Logo"
+            uploadUrl={`${API_BASE_URL}/api/clubs/${club._id}/logo`}
+            method="put"
+            fieldName="logo"
+            initialImage={club.logo_path || ''}
+            previewVariant="logo"
+            onSuccess={(updatedClub) => {
+              const newLogo = updatedClub?.logo_path || updatedClub?.data?.logo_path;
+              if (newLogo) {
+                setClub((prev) => ({ ...prev, logo_path: newLogo }));
+              }
+              toast.success(updatedClub?.message || 'Club logo updated successfully!');
+            }}
+          />
+
+          {/* 2. Edit Club Post Modal */}
+          {editingPost && (
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="edit-post-modal-title"
+              className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4"
+            >
+              <form
+                onSubmit={handleUpdatePost}
+                className="bg-white rounded-2xl shadow-xl w-full max-w-md p-6 space-y-4"
+              >
+                <div className="flex items-center justify-between">
+                  <h3 id="edit-post-modal-title" className="text-lg font-bold text-[#0b1b32]">
+                    Edit Club Post
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setEditingPost(null)}
+                    className="text-gray-400 hover:text-gray-600 cursor-pointer p-1"
+                    aria-label="Close edit modal"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="space-y-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-600 mb-1">
+                      Post Title <span className="text-red-500">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={editForm.post_title}
+                      onChange={(e) =>
+                        setEditForm((prev) => ({ ...prev, post_title: e.target.value }))
+                      }
+                      placeholder="Enter post title"
+                      className="w-full border border-gray-200 rounded-xl px-3 py-2 text-xs text-[#0b1b32] focus:outline-none focus:border-[#0b1b32]"
+                      required
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-600 mb-1">
+                      Description
+                    </label>
+                    <textarea
+                      rows="3"
+                      value={editForm.description}
+                      onChange={(e) =>
+                        setEditForm((prev) => ({ ...prev, description: e.target.value }))
+                      }
+                      placeholder="Write a description for this post..."
+                      className="w-full border border-gray-200 rounded-xl px-3 py-2 text-xs text-gray-700 resize-none focus:outline-none focus:border-[#0b1b32]"
+                    />
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label className="block text-xs font-semibold text-gray-600">
+                        Post Image
+                      </label>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setImageModalTarget('edit')}
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-[#0b1b32] bg-slate-100 hover:bg-slate-200 px-2.5 py-1 rounded-lg cursor-pointer"
+                        >
+                          <ImageIcon className="w-3.5 h-3.5" />
+                          {editForm.post_image ? 'Change Image' : 'Add Image'}
+                        </button>
+                        {editForm.post_image && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setEditForm((prev) => ({ ...prev, post_image: '' }))
+                            }
+                            className="text-xs font-semibold text-red-600 hover:text-red-700 cursor-pointer"
+                          >
+                            Remove
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    {editForm.post_image.trim() ? (
+                      <img
+                        src={getImageUrl(editForm.post_image.trim())}
+                        alt="Edited post preview"
+                        className="w-full h-auto max-h-72 object-cover rounded-xl border border-gray-200"
+                        onError={(e) => {
+                          e.currentTarget.style.display = 'none';
+                        }}
+                      />
+                    ) : (
+                      <div className="h-20 rounded-xl border border-dashed border-gray-200 bg-[#fafbfd] flex items-center justify-center text-xs text-gray-400">
+                        No image attached
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex justify-end gap-2.5 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setEditingPost(null)}
+                    className="px-4 py-2 text-xs font-semibold text-gray-600 bg-gray-100 hover:bg-gray-200 rounded-lg cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isUpdatingPost}
+                    className="px-4 py-2 text-xs font-semibold text-white bg-[#0b1b32] hover:bg-slate-800 disabled:opacity-50 rounded-lg cursor-pointer"
+                  >
+                    {isUpdatingPost ? 'Saving...' : 'Save Changes'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
+
+          {/* 3. Delete Club Post Confirmation Modal */}
+          {deletingPost && (
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="delete-post-modal-title"
+              className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4"
+            >
+              <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm p-6 space-y-4">
+                <div className="flex items-center justify-between">
+                  <h3 id="delete-post-modal-title" className="text-lg font-bold text-[#0b1b32]">
+                    Delete Post
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setDeletingPost(null)}
+                    className="text-gray-400 hover:text-gray-600 cursor-pointer p-1"
+                    aria-label="Close delete modal"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <p className="text-xs text-gray-600 leading-relaxed">
+                  Are you sure you want to delete{' '}
+                  <span className="font-bold text-[#0b1b32]">
+                    "{deletingPost.post_title || 'this post'}"
+                  </span>
+                  ? This action cannot be undone.
+                </p>
+
+                <div className="flex justify-end gap-2.5 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setDeletingPost(null)}
+                    className="px-4 py-2 text-xs font-semibold text-gray-600 bg-gray-100 hover:bg-gray-200 rounded-lg cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleConfirmDeletePost}
+                    disabled={isDeletingPost}
+                    className="px-4 py-2 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 disabled:opacity-50 rounded-lg cursor-pointer"
+                  >
+                    {isDeletingPost ? 'Deleting...' : 'Delete Post'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+          {/* 4. Post Image Picker Modal (URL + Drag & Drop) */}
+          <ImageUploadModal
+            isOpen={Boolean(imageModalTarget)}
+            onClose={() => setImageModalTarget(null)}
+            title="Select Post Image"
+            previewVariant="post"
+            initialImage={
+              imageModalTarget === 'edit' ? editForm.post_image : postImage
+            }
+            onSelectImage={(selectedImg) => {
+              if (imageModalTarget === 'edit') {
+                setEditForm((prev) => ({ ...prev, post_image: selectedImg }));
+              } else {
+                setPostImage(selectedImg);
+              }
+              toast.success('Image attached to post');
             }}
           />
         </>

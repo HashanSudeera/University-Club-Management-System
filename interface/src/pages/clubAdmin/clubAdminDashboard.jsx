@@ -12,10 +12,20 @@ const API_BASE_URL = 'http://localhost:4000';
 
 const getImageUrl = (path) => {
   if (!path) return '';
-  if (path.startsWith('http://') || path.startsWith('https://') || path.startsWith('/')) {
+  if (
+    path.startsWith('http://') ||
+    path.startsWith('https://') ||
+    path.startsWith('/') ||
+    path.startsWith('data:')
+  ) {
     return path;
   }
   return `${API_BASE_URL}/${path}`;
+};
+
+const getImagePosition = (path) => {
+  const match = String(path || '').match(/#pos=(\d+(?:\.\d+)?),(\d+(?:\.\d+)?)$/);
+  return match ? `${match[1]}% ${match[2]}%` : '50% 50%';
 };
 
 const ClubAdminDashboard = () => {
@@ -116,19 +126,13 @@ const ClubAdminDashboard = () => {
                     </span>
                   </div>
                 ) : adminClub ? (
-                  <Link
-                    to={`/club/${adminClub._id}`}
-                    className="bg-white rounded-xl overflow-hidden shadow-sm hover:shadow-md border border-blue-100 flex flex-col md:flex-row max-w-2xl cursor-pointer transition-shadow"
-                  >
-                    <div className="h-48 md:h-auto md:w-1/2 bg-[#899bb1] flex items-center justify-center shrink-0">
-                      {adminClub.logo_path ? (
+                  <div className="bg-white rounded-xl overflow-hidden shadow-sm hover:shadow-md border border-blue-100 flex flex-col md:flex-row max-w-2xl transition-shadow">
+                    <div className="h-48 md:h-auto md:w-1/2 bg-[#899bb1] flex items-center justify-center shrink-0 overflow-hidden">
+                      {adminClub.banner_path ? (
                         <img
-                          src={
-                            adminClub.logo_path.startsWith('http')
-                              ? adminClub.logo_path
-                              : `http://localhost:4000/${adminClub.logo_path}`
-                          }
+                          src={getImageUrl(adminClub.banner_path)}
                           alt={adminClub.club_name}
+                          style={{ objectPosition: getImagePosition(adminClub.banner_path) }}
                           className="w-full h-full object-cover"
                         />
                       ) : (
@@ -139,7 +143,7 @@ const ClubAdminDashboard = () => {
                     <div className="bg-[#031428] p-5 md:p-6 flex-1 flex flex-col justify-between text-white space-y-4">
                       <div className="flex justify-between items-start gap-2">
                         <div>
-                          <h3 className="text-lg md:text-xl font-bold leading-tight hover:text-[#f0c05a] transition-colors">
+                          <h3 className="text-lg md:text-xl font-bold leading-tight">
                             {adminClub.club_name}
                           </h3>
                           <p className="text-gray-300 text-xs md:text-sm mt-0.5 line-clamp-2">
@@ -165,13 +169,22 @@ const ClubAdminDashboard = () => {
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2 pt-1">
-                        <span className="w-full bg-[#324861] hover:bg-[#405b7a] text-white text-sm font-semibold py-2.5 px-4 rounded-lg transition-colors text-center shadow-inner">
+                      <div className="flex items-center gap-2.5 pt-1">
+                        <Link
+                          to={`/club/${adminClub._id}`}
+                          className="flex-1 bg-[#324861] hover:bg-[#405b7a] text-white text-xs md:text-sm font-semibold py-2.5 px-3 rounded-lg transition-colors text-center shadow-inner"
+                        >
                           View Club Page
-                        </span>
+                        </Link>
+                        <Link
+                          to={`/clubmanage/${adminClub._id}`}
+                          className="flex-1 bg-[#f0c05a] hover:bg-[#e5b347] text-[#031428] text-xs md:text-sm font-bold py-2.5 px-3 rounded-lg transition-colors text-center shadow-sm"
+                        >
+                          Manage Club
+                        </Link>
                       </div>
                     </div>
-                  </Link>
+                  </div>
                 ) : (
                   <div className="bg-white rounded-xl p-8 shadow-sm border border-blue-100 flex flex-col items-center justify-center text-center max-w-2xl">
                     <Users size={48} className="text-blue-300 mb-4" />

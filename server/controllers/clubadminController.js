@@ -15,7 +15,13 @@ export const getAdminClub = async (req, res) => {
         clubadmin_id: adminId,
         status: 'approved' 
     })
-      .populate('membership')
+      .populate({
+        path: "membership",
+        populate: {
+          path: "user_id",
+          select: "user_id firstName lastName email academicYear createdAt"
+        }
+      })
       .populate('event')
       .populate('announcement')
       .populate('club_post');

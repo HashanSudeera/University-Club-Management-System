@@ -1,24 +1,76 @@
 import Club from "../models/ClubPage.js";
 import ClubPost from "../models/ClubPost.js";
+import Membership from "../models/Membership.js";
+import User from "../models/User.js";
 import getNextSequence from "../utils/generateId.js";
 import mongoose from "mongoose";
 
+// Resolve club by MongoDB _id or custom club_id (e.g., "CLB-0001")
+const findClubByIdentifier = async (identifier) => {
+  if (!identifier) return null;
+  const query = mongoose.Types.ObjectId.isValid(identifier)
+    ? { _id: identifier }
+    : { club_id: identifier };
+  return Club.findOne(query);
+};
+
+// Resolve post by MongoDB _id or custom post_id (e.g., "PST-0001") and verify club ownership
+const findPostInClub = async (club, postIdentifier) => {
+  if (!club || !postIdentifier) return null;
+  const postQuery = mongoose.Types.ObjectId.isValid(postIdentifier)
+    ? { _id: postIdentifier }
+    : { post_id: postIdentifier };
+  const post = await ClubPost.findOne(postQuery);
+  if (!post || !club.club_post.some((id) => String(id) === String(post._id))) {
+    return null;
+  }
+  return post;
+};
+
+// Verify logged-in user is the club owner (createdBy) or assigned club admin (clubadmin_id)
+const isClubOwnerOrAdmin = async (club, userId) => {
+  if (!club || !userId) return false;
+  if (club.createdBy && String(club.createdBy) === String(userId)) {
+    return true;
+  }
+  const user = await User.findById(userId).select("user_id");
+  return Boolean(user && club.clubadmin_id === user.user_id);
+};
+
+/** POST: http://localhost:4000/api/clubs
+ * @headers: { "Authorization": "Bearer <clubAdminAccessToken>" }
+ * @param: {
+  "club_name": "AI & Data Science Club",
+  "category": "Technology",
+  "description": "Student community exploring machine learning and data engineering.",
+  "logo_path": "https://example.com/logos/ai-logo.png",
+  "banner_path": "https://example.com/banners/ai-banner.jpg"
+}
+*/
 export const createClub = async (req, res) => {
   try {
-
     const {
       club_name,
       category,
       description,
       logo_path,
-      banner_path
-    } = req.body;
+      banner_path,
+      clubadmin_id
+    } = req.body || {};
 
     // 1. Validate required fields
     if (!club_name || !category) {
       return res.status(400).json({
         success: false,
         message: "Club name and category are required"
+      });
+    }
+
+    const creator = await User.findById(req.user.id).select("user_id");
+    if (!creator && !clubadmin_id) {
+      return res.status(404).json({
+        success: false,
+        message: "Authenticated user not found"
       });
     }
 
@@ -29,6 +81,7 @@ export const createClub = async (req, res) => {
     const club = await Club.create({
       club_id: clubId,
       club_name,
+      clubadmin_id: clubadmin_id || creator.user_id,
       category,
       description,
       logo_path,
@@ -60,19 +113,27 @@ export const createClub = async (req, res) => {
 };
 
 
-
+/** GET: http://localhost:4000/api/clubs/CLB-0001
+ * @param: URL param :id accepts MongoDB _id or custom club_id (e.g., "CLB-0001")
+*/
 export const getClubById = async (req, res) => {
   try {
     const { id } = req.params;
 
-    // Supports finding by MongoDB _id OR your custom club_id (e.g., "CLB001")
+    // Supports finding by MongoDB _id OR your custom club_id (e.g., "CLB-0001")
     const query = mongoose.Types.ObjectId.isValid(id)
       ? { _id: id }
       : { club_id: id };
 
     const club = await Club.findOne(query)
-      .populate("createdBy", "name email")
-      .populate("membership")
+      .populate("createdBy", "user_id firstName lastName email")
+      .populate({
+        path: "membership",
+        populate: {
+          path: "user_id",
+          select: "user_id firstName lastName email academicYear createdAt"
+        }
+      })
       .populate("event")
       .populate("announcement")
       .populate("club_post");
@@ -88,7 +149,10 @@ export const getClubById = async (req, res) => {
 };
 
 
+
+
 /** POST: http://localhost:4000/api/clubs/CLB-0001/posts
+ * @headers: { "Authorization": "Bearer <clubOwnerAdminAccessToken>" }
  * @param: {
   "post_title": "Robotics Workshop Highlights",
   "description": "Thank you to everyone who joined our embedded systems and Arduino workshop!",
@@ -118,15 +182,18 @@ export const uploadClubPost = async (req, res) => {
     }
 
     // 2. Find the club by MongoDB _id or custom club_id
-    const query = mongoose.Types.ObjectId.isValid(clubIdentifier)
-      ? { _id: clubIdentifier }
-      : { club_id: clubIdentifier };
-
-    const club = await Club.findOne(query);
+    const club = await findClubByIdentifier(clubIdentifier);
     if (!club) {
       return res.status(404).json({
         success: false,
         message: "Club not found"
+      });
+    }
+
+    if (!(await isClubOwnerOrAdmin(club, req.user?.id))) {
+      return res.status(403).json({
+        success: false,
+        message: "Access denied: only the club owner or club admin can upload posts"
       });
     }
 
@@ -161,3 +228,412 @@ export const uploadClubPost = async (req, res) => {
     });
   }
 };
+
+
+/** PUT: http://localhost:4000/api/clubs/CLB-0001/posts/PST-0001
+ * @headers: { "Authorization": "Bearer <clubOwnerAdminAccessToken>" }
+ * @param: {
+  "post_title": "Robotics Workshop Highlights (Updated)",
+  "description": "Updated summary with photos and slides from the Arduino workshop.",
+  "post_image": "https://example.com/posts/robotics-workshop-updated.jpg"
+}
+*/
+export const updateClubPost = async (req, res) => {
+  try {
+    const club = await findClubByIdentifier(req.params.id);
+    if (!club) {
+      return res.status(404).json({
+        success: false,
+        message: "Club not found"
+      });
+    }
+
+    if (!(await isClubOwnerOrAdmin(club, req.user?.id))) {
+      return res.status(403).json({
+        success: false,
+        message: "Access denied: only the club owner or club admin can edit posts"
+      });
+    }
+
+    const post = await findPostInClub(club, req.params.postId);
+    if (!post) {
+      return res.status(404).json({
+        success: false,
+        message: "Club post not found for this club"
+      });
+    }
+
+    const body = req.body || {};
+    const { post_title, description, post_image, publish_date } = body;
+
+    if (post_title !== undefined) {
+      if (!post_title.trim()) {
+        return res.status(400).json({
+          success: false,
+          message: "Post title cannot be empty"
+        });
+      }
+      post.post_title = post_title.trim();
+    }
+
+    if (description !== undefined) {
+      post.description = description;
+    }
+
+    if (req.file) {
+      post.post_image = req.file.path;
+    } else if (post_image !== undefined) {
+      post.post_image = post_image;
+    }
+
+    if (publish_date !== undefined) {
+      post.publish_date = publish_date;
+    }
+
+    const updatedPost = await post.save();
+
+    res.status(200).json({
+      success: true,
+      message: "Club post updated successfully",
+      data: updatedPost
+    });
+  } catch (error) {
+    console.error("Error updating club post:", error);
+    res.status(500).json({
+      success: false,
+      message: "Server error",
+      error: error.message
+    });
+  }
+};
+
+
+/** DELETE: http://localhost:4000/api/clubs/CLB-0001/posts/PST-0001
+ * @headers: { "Authorization": "Bearer <clubOwnerAdminAccessToken>" }
+ * @param: URL params :id (club_id or _id) and :postId (post_id or _id)
+*/
+export const deleteClubPost = async (req, res) => {
+  try {
+    const club = await findClubByIdentifier(req.params.id);
+    if (!club) {
+      return res.status(404).json({
+        success: false,
+        message: "Club not found"
+      });
+    }
+
+    if (!(await isClubOwnerOrAdmin(club, req.user?.id))) {
+      return res.status(403).json({
+        success: false,
+        message: "Access denied: only the club owner or club admin can delete posts"
+      });
+    }
+
+    const post = await findPostInClub(club, req.params.postId);
+    if (!post) {
+      return res.status(404).json({
+        success: false,
+        message: "Club post not found for this club"
+      });
+    }
+
+    await Promise.all([
+      ClubPost.deleteOne({ _id: post._id }),
+      Club.updateOne({ _id: club._id }, { $pull: { club_post: post._id } })
+    ]);
+
+    res.status(200).json({
+      success: true,
+      message: "Club post deleted successfully"
+    });
+  } catch (error) {
+    console.error("Error deleting club post:", error);
+    res.status(500).json({
+      success: false,
+      message: "Server error",
+      error: error.message
+    });
+  }
+};
+
+
+// Shared helper to update a club image field (banner_path or logo_path)
+const updateClubMediaField = async (req, res, { schemaField, bodyKeys, label }) => {
+  try {
+    const club = await findClubByIdentifier(req.params.id);
+    if (!club) {
+      return res.status(404).json({
+        success: false,
+        message: "Club not found"
+      });
+    }
+
+    if (!(await isClubOwnerOrAdmin(club, req.user?.id))) {
+      return res.status(403).json({
+        success: false,
+        message: `Access denied: only the club owner or club admin can update the ${label.toLowerCase()}`
+      });
+    }
+
+    const body = req.body || {};
+    const mediaPath = req.file
+      ? req.file.path
+      : bodyKeys.map((key) => body[key]).find((val) => val !== undefined);
+
+    if (!mediaPath || !String(mediaPath).trim()) {
+      return res.status(400).json({
+        success: false,
+        message: `${label} image URL or file is required`
+      });
+    }
+
+    club[schemaField] = String(mediaPath).trim();
+    const updatedClub = await club.save();
+
+    res.status(200).json({
+      success: true,
+      message: `Club ${label.toLowerCase()} updated successfully`,
+      [schemaField]: updatedClub[schemaField],
+      data: updatedClub
+    });
+  } catch (error) {
+    console.error(`Error updating club ${label.toLowerCase()}:`, error);
+    res.status(500).json({
+      success: false,
+      message: "Server error",
+      error: error.message
+    });
+  }
+};
+
+
+/** PUT: http://localhost:4000/api/clubs/CLB-0001/banner
+ * @headers: { "Authorization": "Bearer <clubOwnerAdminAccessToken>" }
+ * @param: {
+  "banner": "https://example.com/banners/robotics-banner.jpg"
+}
+*/
+export const updateClubBanner = (req, res) =>
+  updateClubMediaField(req, res, {
+    schemaField: "banner_path",
+    bodyKeys: ["banner_path", "banner"],
+    label: "Banner"
+  });
+
+
+/** PUT: http://localhost:4000/api/clubs/CLB-0001/logo
+ * @headers: { "Authorization": "Bearer <clubOwnerAdminAccessToken>" }
+ * @param: {
+  "logo": "https://example.com/logos/robotics-logo.png"
+}
+*/
+export const updateClubLogo = (req, res) =>
+  updateClubMediaField(req, res, {
+    schemaField: "logo_path",
+    bodyKeys: ["logo_path", "logo"],
+    label: "Logo"
+  });
+
+
+/** PUT: http://localhost:4000/api/clubs/CLB-0001
+ * @headers: { "Authorization": "Bearer <clubOwnerAdminAccessToken>" }
+ * @param: {
+  "club_name": "Robotics Society",
+  "category": "Technology",
+  "description": "Updated club description",
+  "logo_path": "https://example.com/logos/robotics-logo.png",
+  "banner_path": "https://example.com/banners/robotics-banner.jpg"
+}
+*/
+export const updateClub = async (req, res) => {
+  try {
+    const club = await findClubByIdentifier(req.params.id);
+    if (!club) {
+      return res.status(404).json({
+        success: false,
+        message: "Club not found"
+      });
+    }
+
+    if (!(await isClubOwnerOrAdmin(club, req.user?.id))) {
+      return res.status(403).json({
+        success: false,
+        message: "Access denied: only the club owner or club admin can update club details"
+      });
+    }
+
+    const { club_name, category, description, logo_path, banner_path } = req.body || {};
+
+    if (club_name !== undefined) {
+      if (!String(club_name).trim()) {
+        return res.status(400).json({
+          success: false,
+          message: "Club name cannot be empty"
+        });
+      }
+      club.club_name = String(club_name).trim();
+    }
+
+    if (category !== undefined) {
+      if (!String(category).trim()) {
+        return res.status(400).json({
+          success: false,
+          message: "Category cannot be empty"
+        });
+      }
+      club.category = String(category).trim();
+    }
+
+    if (description !== undefined) club.description = String(description);
+    if (logo_path !== undefined) club.logo_path = String(logo_path).trim();
+    if (banner_path !== undefined) club.banner_path = String(banner_path).trim();
+
+    const updatedClub = await club.save();
+
+    res.status(200).json({
+      success: true,
+      message: "Club details updated successfully",
+      data: updatedClub
+    });
+  } catch (error) {
+    console.error("Error updating club:", error);
+    res.status(500).json({
+      success: false,
+      message: "Server error",
+      error: error.message
+    });
+  }
+};
+
+
+const VALID_CLUB_ROLES = ["Member", "Secretary", "Treasure", "President"];
+
+const findMembershipInClub = async (club, membershipIdentifier) => {
+  if (!club || !membershipIdentifier) return null;
+  const memberQuery = mongoose.Types.ObjectId.isValid(membershipIdentifier)
+    ? { _id: membershipIdentifier }
+    : { membership_id: membershipIdentifier };
+  const membership = await Membership.findOne(memberQuery);
+  if (!membership || String(membership.club_id) !== String(club._id)) {
+    return null;
+  }
+  return membership;
+};
+
+
+/** PATCH: http://localhost:4000/api/clubs/CLB-0001/members/MEM-0001/role
+ * @headers: { "Authorization": "Bearer <clubOwnerAdminAccessToken>" }
+ * @param: {
+  "club_role": "Secretary"
+}
+*/
+export const updateClubMemberRole = async (req, res) => {
+  try {
+    const club = await findClubByIdentifier(req.params.id);
+    if (!club) {
+      return res.status(404).json({
+        success: false,
+        message: "Club not found"
+      });
+    }
+
+    if (!(await isClubOwnerOrAdmin(club, req.user?.id))) {
+      return res.status(403).json({
+        success: false,
+        message: "Access denied: only the club owner or club admin can promote members"
+      });
+    }
+
+    const { club_role } = req.body || {};
+    if (!VALID_CLUB_ROLES.includes(club_role)) {
+      return res.status(400).json({
+        success: false,
+        message: `Invalid club role. Allowed roles: ${VALID_CLUB_ROLES.join(", ")}`
+      });
+    }
+
+    const membership = await findMembershipInClub(club, req.params.membershipId);
+    if (!membership) {
+      return res.status(404).json({
+        success: false,
+        message: "Member not found in this club"
+      });
+    }
+
+    membership.club_role = club_role;
+    await membership.save();
+    await membership.populate("user_id", "user_id firstName lastName email academicYear createdAt");
+
+    res.status(200).json({
+      success: true,
+      message: `Member role updated to ${club_role}`,
+      data: membership
+    });
+  } catch (error) {
+    console.error("Error updating member role:", error);
+    res.status(500).json({
+      success: false,
+      message: "Server error",
+      error: error.message
+    });
+  }
+};
+
+
+/** DELETE: http://localhost:4000/api/clubs/CLB-0001/members/MEM-0001
+ * @headers: { "Authorization": "Bearer <clubOwnerAdminAccessToken>" }
+ * @param: URL params :id (club_id or _id) and :membershipId (membership_id or _id)
+*/
+export const removeClubMember = async (req, res) => {
+  try {
+    const club = await findClubByIdentifier(req.params.id);
+    if (!club) {
+      return res.status(404).json({
+        success: false,
+        message: "Club not found"
+      });
+    }
+
+    if (!(await isClubOwnerOrAdmin(club, req.user?.id))) {
+      return res.status(403).json({
+        success: false,
+        message: "Access denied: only the club owner or club admin can remove members"
+      });
+    }
+
+    const membership = await findMembershipInClub(club, req.params.membershipId);
+    if (!membership) {
+      return res.status(404).json({
+        success: false,
+        message: "Member not found in this club"
+      });
+    }
+
+    if (String(membership.user_id) === String(req.user.id)) {
+      return res.status(400).json({
+        success: false,
+        message: "You cannot remove yourself from the club"
+      });
+    }
+
+    await Promise.all([
+      Membership.deleteOne({ _id: membership._id }),
+      Club.updateOne({ _id: club._id }, { $pull: { membership: membership._id } }),
+      User.updateOne({ _id: membership.user_id }, { $pull: { clubs: club._id } })
+    ]);
+
+    res.status(200).json({
+      success: true,
+      message: "Member removed from club successfully"
+    });
+  } catch (error) {
+    console.error("Error removing club member:", error);
+    res.status(500).json({
+      success: false,
+      message: "Server error",
+      error: error.message
+    });
+  }
+};
+
+

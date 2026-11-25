@@ -154,7 +154,23 @@ function App() {
             }
           />
           <Route
+            path="/clubmanage/:id"
+            element={
+              <PrivateRoute>
+                <ClubManage />
+              </PrivateRoute>
+            }
+          />
+          <Route
             path="/clubmembermanage"
+            element={
+              <PrivateRoute>
+                <ClubMemberManage />
+              </PrivateRoute>
+            }
+          />
+          <Route
+            path="/clubmembermanage/:id"
             element={
               <PrivateRoute>
                 <ClubMemberManage />
