@@ -22,6 +22,8 @@ import {
   PartyPopper,
   Laugh,
   Frown,
+  GripVertical,
+  RotateCcw,
 } from 'lucide-react';
 import TopNavbar from '../components/Dashboard/TopNavbar';
 import SideNavbar from '../components/Dashboard/SideNavbar';
@@ -34,36 +36,57 @@ const API_BASE_URL = 'http://localhost:4000';
 // Roles allowed to see the Edit Mode switch
 const ADMIN_ROLES = ['ADMIN', 'Club Admin', 'PRESIDENT', 'OWNER'];
 
+const DEFAULT_SECTION_ORDER = ['announcements', 'events', 'activities', 'members'];
+
+const normalizeSectionOrder = (rawOrder) => {
+  if (!Array.isArray(rawOrder)) return DEFAULT_SECTION_ORDER;
+  const valid = [...new Set(rawOrder.filter((key) => DEFAULT_SECTION_ORDER.includes(key)))];
+  DEFAULT_SECTION_ORDER.forEach((key) => {
+    if (!valid.includes(key)) valid.push(key);
+  });
+  return valid;
+};
+
 const REACTION_OPTIONS = [
   {
     type: 'like',
     Icon: ThumbsUp,
     label: 'Like',
-    activeClass: 'bg-blue-50 border-blue-300 text-blue-600',
+    activeClass: 'bg-blue-50 border-blue-300 text-blue-600 shadow-xs',
+    popColorClass: 'text-blue-500',
+    ringClass: 'border-blue-400',
   },
   {
     type: 'love',
     Icon: Heart,
     label: 'Love',
-    activeClass: 'bg-rose-50 border-rose-300 text-rose-600',
+    activeClass: 'bg-rose-50 border-rose-300 text-rose-600 shadow-xs',
+    popColorClass: 'text-rose-500 fill-rose-500',
+    ringClass: 'border-rose-400',
   },
   {
     type: 'celebrate',
     Icon: PartyPopper,
     label: 'Celebrate',
-    activeClass: 'bg-amber-50 border-amber-300 text-amber-600',
+    activeClass: 'bg-amber-50 border-amber-300 text-amber-600 shadow-xs',
+    popColorClass: 'text-amber-500',
+    ringClass: 'border-amber-400',
   },
   {
     type: 'funny',
     Icon: Laugh,
     label: 'Funny',
-    activeClass: 'bg-yellow-50 border-yellow-300 text-yellow-600',
+    activeClass: 'bg-yellow-50 border-yellow-300 text-yellow-600 shadow-xs',
+    popColorClass: 'text-yellow-500',
+    ringClass: 'border-yellow-400',
   },
   {
     type: 'sad',
     Icon: Frown,
     label: 'Sad',
-    activeClass: 'bg-indigo-50 border-indigo-300 text-indigo-600',
+    activeClass: 'bg-indigo-50 border-indigo-300 text-indigo-600 shadow-xs',
+    popColorClass: 'text-indigo-500',
+    ringClass: 'border-indigo-400',
   },
 ];
 
@@ -138,6 +161,9 @@ function ClubPage() {
   const [expandedComments, setExpandedComments] = useState({});
   const [submittingCommentId, setSubmittingCommentId] = useState(null);
   const [reactingPostId, setReactingPostId] = useState(null);
+  const [reactionBursts, setReactionBursts] = useState({});
+  const burstTimersRef = useRef({});
+  const burstSeqRef = useRef(0);
 
   // Edit & Delete Post modal states
   const [editingPost, setEditingPost] = useState(null);
@@ -162,6 +188,11 @@ function ClubPage() {
   const [showMemberMenu, setShowMemberMenu] = useState(false);
   const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
   const [isLeaving, setIsLeaving] = useState(false);
+
+  // Drag-and-drop section layout states (Edit Mode)
+  const [draggedSection, setDraggedSection] = useState(null);
+  const [dragOverSection, setDragOverSection] = useState(null);
+  const [isSavingLayout, setIsSavingLayout] = useState(false);
 
   const memberMenuRef = useRef(null);
 
@@ -505,12 +536,45 @@ function ClubPage() {
     }));
   };
 
+  useEffect(() => {
+    const timers = burstTimersRef.current;
+    return () => {
+      Object.values(timers).forEach((timerId) => clearTimeout(timerId));
+    };
+  }, []);
+
+  const triggerReactionBurst = (postId, type) => {
+    const key = `${postId}:${type}`;
+    burstSeqRef.current += 1;
+    const burstId = `burst-${burstSeqRef.current}`;
+
+    if (burstTimersRef.current[key]) {
+      clearTimeout(burstTimersRef.current[key]);
+    }
+
+    setReactionBursts((prev) => ({ ...prev, [key]: burstId }));
+
+    burstTimersRef.current[key] = setTimeout(() => {
+      setReactionBursts((prev) => {
+        if (prev[key] !== burstId) return prev;
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      });
+      delete burstTimersRef.current[key];
+    }, 720);
+  };
+
   // React to Club Post -> POST /api/clubs/:id/posts/:postId/react
-  const handleReactPost = async (postId, type) => {
+  const handleReactPost = async (postId, type, wasSelected = false) => {
     if (!club || reactingPostId) return;
     if (!token) {
       toast.error('Please log in to react to posts.');
       return;
+    }
+
+    if (!wasSelected) {
+      triggerReactionBurst(postId, type);
     }
 
     try {
@@ -619,6 +683,788 @@ function ClubPage() {
     (a, b) => new Date(b.publish_date || b.createdAt || 0) - new Date(a.publish_date || a.createdAt || 0)
   );
   const members = club.membership || [];
+  const sectionOrder = normalizeSectionOrder(club.section_order);
+  const isCustomLayout = sectionOrder.some((key, idx) => key !== DEFAULT_SECTION_ORDER[idx]);
+
+  const persistSectionOrder = async (nextOrder, previousOrder) => {
+    if (!club?._id || !token) return;
+    try {
+      setIsSavingLayout(true);
+      await axios.put(
+        `${API_BASE_URL}/api/clubs/${club._id}`,
+        { section_order: nextOrder },
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      toast.success('Section layout saved');
+    } catch (err) {
+      setClub((prev) => (prev ? { ...prev, section_order: previousOrder } : prev));
+      toast.error(err.response?.data?.message || 'Failed to save section layout.');
+    } finally {
+      setIsSavingLayout(false);
+    }
+  };
+
+  const handleSectionDragStart = (e, sectionKey) => {
+    if (!canEdit) return;
+    setDraggedSection(sectionKey);
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', sectionKey);
+    const cardEl = e.currentTarget.closest('[data-section-card]');
+    if (cardEl && e.dataTransfer.setDragImage) {
+      e.dataTransfer.setDragImage(cardEl, 24, 24);
+    }
+  };
+
+  const handleSectionDragEnd = () => {
+    setDraggedSection(null);
+    setDragOverSection(null);
+  };
+
+  const handleSectionDragOver = (e, sectionKey) => {
+    if (!canEdit || !draggedSection || draggedSection === sectionKey) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    if (dragOverSection !== sectionKey) {
+      setDragOverSection(sectionKey);
+    }
+  };
+
+  const handleSectionDragLeave = (e, sectionKey) => {
+    if (!e.currentTarget.contains(e.relatedTarget)) {
+      setDragOverSection((prev) => (prev === sectionKey ? null : prev));
+    }
+  };
+
+  const handleSectionDrop = async (e, targetKey) => {
+    e.preventDefault();
+    const sourceKey = draggedSection || e.dataTransfer.getData('text/plain');
+    setDraggedSection(null);
+    setDragOverSection(null);
+    if (!canEdit || !sourceKey || sourceKey === targetKey) return;
+
+    const previousOrder = [...sectionOrder];
+    const nextOrder = [...sectionOrder];
+    const fromIndex = nextOrder.indexOf(sourceKey);
+    const toIndex = nextOrder.indexOf(targetKey);
+    if (fromIndex === -1 || toIndex === -1) return;
+
+    nextOrder.splice(fromIndex, 1);
+    nextOrder.splice(toIndex, 0, sourceKey);
+
+    setClub((prev) => (prev ? { ...prev, section_order: nextOrder } : prev));
+    await persistSectionOrder(nextOrder, previousOrder);
+  };
+
+  const handleResetLayout = async () => {
+    if (!canEdit || !isCustomLayout) return;
+    const previousOrder = [...sectionOrder];
+    const nextOrder = [...DEFAULT_SECTION_ORDER];
+    setClub((prev) => (prev ? { ...prev, section_order: nextOrder } : prev));
+    await persistSectionOrder(nextOrder, previousOrder);
+  };
+
+  const visibleSectionKeys = sectionOrder.filter(
+    (key) => canViewAllSections || key === 'announcements' || key === 'events'
+  );
+  const leftColumnKeys = visibleSectionKeys.filter((_, idx) => idx % 2 === 0);
+  const rightColumnKeys = visibleSectionKeys.filter((_, idx) => idx % 2 === 1);
+
+  const getSectionCardProps = (sectionKey) => ({
+    'data-section-card': sectionKey,
+    style: { order: visibleSectionKeys.indexOf(sectionKey) },
+    onDragOver: (e) => handleSectionDragOver(e, sectionKey),
+    onDragLeave: (e) => handleSectionDragLeave(e, sectionKey),
+    onDrop: (e) => handleSectionDrop(e, sectionKey),
+    className: `bg-white p-6 rounded-2xl shadow-sm border flex flex-col transition-all ${
+      canEdit && draggedSection === sectionKey
+        ? 'opacity-60 border-dashed border-[#0b1b32]/50 scale-[0.99]'
+        : canEdit && dragOverSection === sectionKey && draggedSection !== sectionKey
+          ? 'border-blue-500 ring-2 ring-blue-400/40 bg-blue-50/20'
+          : canEdit
+            ? 'border-dashed border-slate-300 hover:border-slate-400'
+            : 'border-gray-200'
+    }`,
+  });
+
+  const getSectionHeaderProps = (sectionKey) => ({
+    draggable: canEdit,
+    onDragStart: (e) => handleSectionDragStart(e, sectionKey),
+    onDragEnd: handleSectionDragEnd,
+    title: canEdit ? 'Drag to reorder this section' : undefined,
+    className: `flex items-center justify-between mb-4 ${
+      canEdit ? 'cursor-grab active:cursor-grabbing select-none' : ''
+    }`,
+  });
+
+  const renderSectionCard = (sectionKey) => {
+    if (sectionKey === 'announcements') {
+      return (
+        <div key="announcements" {...getSectionCardProps('announcements')}>
+          <div {...getSectionHeaderProps('announcements')}>
+            <div className="flex items-center gap-2.5">
+              {canEdit && (
+                <GripVertical className="w-4 h-4 text-gray-400 shrink-0" />
+              )}
+              <h2 className="text-[16px] font-bold text-[#0b1b32]">Latest Announcements</h2>
+              <span className="text-[11px] font-semibold text-blue-600 bg-blue-50 px-2 py-0.5 rounded-full">
+                {announcements.length} Active
+              </span>
+            </div>
+            {canEdit && (
+              <Link
+                to="/announcements"
+                draggable={false}
+                onDragStart={(e) => e.stopPropagation()}
+                className="bg-[#0b1b32] hover:bg-slate-800 text-white text-xs font-medium px-3.5 py-1.5 rounded-lg transition-colors cursor-pointer inline-flex items-center"
+              >
+                + New
+              </Link>
+            )}
+          </div>
+
+          <hr className="border-gray-100 mb-4" />
+
+          {announcements.length === 0 ? (
+            <div className="flex-1 bg-[#f4f6f9] rounded-xl p-8 text-center border border-dashed border-gray-300 flex items-center justify-center">
+              <p className="text-gray-400 text-xs">No announcements posted yet.</p>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {announcements.map((item) => (
+                <div
+                  key={item._id}
+                  className="p-4 rounded-xl border border-gray-100 bg-[#fafbfd] hover:border-gray-200 transition-colors"
+                >
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded ${
+                          item.priority === 'URGENT'
+                            ? 'bg-red-500 text-white'
+                            : 'bg-blue-100 text-blue-600'
+                        }`}
+                      >
+                        {item.priority || 'UPDATE'}
+                      </span>
+                      <span className="text-[11px] text-gray-400">
+                        {item.createdAt ? new Date(item.createdAt).toLocaleDateString() : 'Recent'}
+                      </span>
+                    </div>
+                  </div>
+
+                  <h3 className="text-sm font-bold text-[#0b1b32] mb-1">
+                    {item.title || 'Announcement'}
+                  </h3>
+                  <p className="text-xs text-gray-500 leading-relaxed">
+                    {item.content || item.message || item.description}
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    if (sectionKey === 'events') {
+      return (
+        <div key="events" {...getSectionCardProps('events')}>
+          <div {...getSectionHeaderProps('events')}>
+            <div className="flex items-center gap-2.5">
+              {canEdit && (
+                <GripVertical className="w-4 h-4 text-gray-400 shrink-0" />
+              )}
+              <h2 className="text-[16px] font-bold text-[#0b1b32]">Upcoming Events</h2>
+              <span className="text-[11px] font-semibold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full">
+                {events.length} Scheduled
+              </span>
+            </div>
+            {canEdit && (
+              <Link
+                to="/AddEvent"
+                draggable={false}
+                onDragStart={(e) => e.stopPropagation()}
+                className="bg-[#0b1b32] hover:bg-slate-800 text-white text-xs font-medium px-3.5 py-1.5 rounded-lg transition-colors cursor-pointer inline-flex items-center"
+              >
+                + Add Event
+              </Link>
+            )}
+          </div>
+
+          <hr className="border-gray-100 mb-4" />
+
+          {events.length === 0 ? (
+            <div className="flex-1 bg-[#f4f6f9] rounded-xl p-8 text-center border border-dashed border-gray-300 flex items-center justify-center">
+              <p className="text-gray-400 text-xs">No upcoming events scheduled.</p>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {events.map((event) => {
+                const eventDate = event.date ? new Date(event.date) : null;
+                const month = eventDate
+                  ? eventDate.toLocaleString('en-US', { month: 'short' }).toUpperCase()
+                  : 'TBA';
+                const day = eventDate ? eventDate.getDate() : '--';
+
+                return (
+                  <div
+                    key={event._id}
+                    className="p-4 rounded-xl border border-gray-100 bg-[#fafbfd] hover:border-gray-200 transition-colors flex gap-4 items-start"
+                  >
+                    <div className="bg-[#0b1b32] text-white rounded-xl w-12 h-14 flex flex-col items-center justify-center shrink-0 shadow-sm">
+                      <span className="text-[9px] font-semibold uppercase tracking-wider text-slate-300">
+                        {month}
+                      </span>
+                      <span className="text-lg font-bold leading-tight">{day}</span>
+                    </div>
+
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-start justify-between gap-2">
+                        <h3 className="text-sm font-bold text-[#0b1b32] leading-snug">
+                          {event.title || event.event_name || 'Club Event'}
+                        </h3>
+                        {event.category && (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded shrink-0 bg-blue-100 text-blue-600">
+                            {event.category}
+                          </span>
+                        )}
+                      </div>
+
+                      <p className="text-xs text-gray-400 mt-1">
+                        {event.time || 'Time TBA'} • {event.location || 'Campus'}
+                      </p>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    if (sectionKey === 'activities' && canViewAllSections) {
+      return (
+        <div key="activities" {...getSectionCardProps('activities')}>
+          <div {...getSectionHeaderProps('activities')}>
+            <div className="flex items-center gap-2.5">
+              {canEdit && (
+                <GripVertical className="w-4 h-4 text-gray-400 shrink-0" />
+              )}
+              <h2 className="text-[16px] font-bold text-[#0b1b32]">Recent Activities</h2>
+            </div>
+            {canEdit && (
+              <button
+                type="button"
+                draggable={false}
+                onDragStart={(e) => e.stopPropagation()}
+                className="text-xs text-gray-400 hover:text-gray-600 cursor-pointer"
+              >
+                Feed Moderation
+              </button>
+            )}
+          </div>
+
+          {/* Create Post Box (Edit Mode Only) */}
+          {canEdit && (
+            <form
+              onSubmit={handlePublishPost}
+              className="border border-gray-200 rounded-xl p-4 bg-[#fafbfd] mb-5 space-y-3"
+            >
+              <div className="flex items-start gap-3">
+                <div className="w-8 h-8 rounded-full bg-[#0b1b32] text-white flex items-center justify-center text-xs font-bold shrink-0 mt-0.5">
+                  {getInitials(
+                    currentUser?.firstName
+                      ? `${currentUser.firstName} ${currentUser.lastName || ''}`
+                      : club.club_name
+                  )}
+                </div>
+                <div className="flex-1 space-y-2">
+                  <input
+                    type="text"
+                    value={postTitle}
+                    onChange={(e) => setPostTitle(e.target.value)}
+                    placeholder="Post title (e.g. Robotics Workshop Highlights)"
+                    className="w-full bg-white border border-gray-200 rounded-lg px-3 py-2 text-xs font-semibold text-[#0b1b32] placeholder-gray-400 focus:outline-none focus:border-[#0b1b32]"
+                  />
+                  <textarea
+                    rows="2"
+                    value={postText}
+                    onChange={(e) => setPostText(e.target.value)}
+                    placeholder="Share a club achievement, event highlight, or update..."
+                    className="w-full bg-white border border-gray-200 rounded-lg px-3 py-2 text-xs text-gray-700 placeholder-gray-400 resize-none focus:outline-none focus:border-[#0b1b32]"
+                  />
+                </div>
+              </div>
+
+              {postImage.trim() && (
+                <div className="relative pl-11">
+                  <img
+                    src={getImageUrl(postImage.trim())}
+                    alt="Post preview"
+                    className="w-full h-auto max-h-[500px] object-cover rounded-xl border border-gray-200"
+                    onError={(e) => {
+                      e.currentTarget.style.display = 'none';
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setPostImage('')}
+                    title="Remove image"
+                    className="absolute top-2 right-2 bg-black/60 hover:bg-black/80 text-white rounded-full p-1 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-2.5 border-t border-gray-200/70">
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setImageModalTarget('create')}
+                    className={`text-xs flex items-center gap-1.5 cursor-pointer px-2.5 py-1 rounded-md transition-colors ${
+                      postImage
+                        ? 'bg-blue-50 text-blue-700 font-semibold'
+                        : 'text-gray-500 hover:text-[#0b1b32]'
+                    }`}
+                  >
+                    <ImageIcon className="w-3.5 h-3.5" />
+                    {postImage ? 'Change Image' : 'Add Image'}
+                  </button>
+
+                  {/* Toggle Comments On/Off for this post */}
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={commentsEnabled}
+                    onClick={() => setCommentsEnabled((prev) => !prev)}
+                    className={`text-xs flex items-center gap-1.5 cursor-pointer px-2.5 py-1 rounded-md border transition-colors ${
+                      commentsEnabled
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200 font-semibold'
+                        : 'bg-slate-100 text-gray-500 border-gray-200 font-medium'
+                    }`}
+                  >
+                    {commentsEnabled ? (
+                      <MessageSquare className="w-3.5 h-3.5" />
+                    ) : (
+                      <MessageSquareOff className="w-3.5 h-3.5" />
+                    )}
+                    Comments: {commentsEnabled ? 'On' : 'Off'}
+                  </button>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={isPublishing}
+                  className="bg-[#0b1b32] hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-medium px-4 py-1.5 rounded-lg transition-colors cursor-pointer"
+                >
+                  {isPublishing ? 'Publishing...' : 'Publish Post'}
+                </button>
+              </div>
+            </form>
+          )}
+
+          {/* Activity Feed */}
+          {activities.length === 0 ? (
+            <div className="bg-[#f4f6f9] rounded-xl p-8 text-center border border-dashed border-gray-300">
+              <p className="text-gray-400 text-xs">No club posts yet.</p>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {activities.map((post) => {
+                const postImageSrc = post.post_image || post.image_path || post.image;
+                const postDate = post.publish_date || post.createdAt;
+                const postDesc = post.description || post.content || post.caption;
+
+                return (
+                  <div key={post._id} className="border border-gray-100 rounded-xl p-4 bg-white">
+                    <div className="flex items-start justify-between gap-3 mb-2.5">
+                      <div className="flex items-center gap-3">
+                        <div className="w-9 h-9 rounded-full bg-amber-100 text-amber-800 font-bold text-xs flex items-center justify-center shrink-0">
+                          {getInitials(post.authorName || post.author?.name || club.club_name)}
+                        </div>
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <h4 className="text-sm font-bold text-[#0b1b32] leading-tight">
+                              {post.authorName || post.author?.name || club.club_name}
+                            </h4>
+                            {post.post_id && (
+                              <span className="text-[10px] font-semibold bg-slate-100 text-slate-500 px-1.5 py-0.5 rounded">
+                                {post.post_id}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[10px] uppercase tracking-wider text-gray-400 font-medium">
+                            {postDate ? new Date(postDate).toLocaleDateString() : 'JUST NOW'}
+                          </p>
+                        </div>
+                      </div>
+
+                      {canEdit && (
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(post)}
+                            title="Edit post"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-[#0b1b32] bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
+                          >
+                            <Pencil className="w-3 h-3" />
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeletingPost(post)}
+                            title="Delete post"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-red-600 bg-red-50 hover:bg-red-100 rounded-lg transition-colors cursor-pointer"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                            Delete
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    {post.post_title && (
+                      <h5 className="text-sm font-bold text-[#0b1b32] mb-1">
+                        {post.post_title}
+                      </h5>
+                    )}
+
+                    {postDesc && (
+                      <p className="text-xs text-gray-600 leading-relaxed mb-3">
+                        {postDesc}
+                      </p>
+                    )}
+
+                    {postImageSrc && (
+                      <img
+                        src={getImageUrl(postImageSrc)}
+                        alt={post.post_title || 'Activity'}
+                        style={{ objectPosition: getImagePosition(postImageSrc) }}
+                        className="w-full h-auto max-h-[520px] object-cover rounded-xl border border-gray-100"
+                      />
+                    )}
+
+                    {/* Reactions & Comments Bar */}
+                    {(() => {
+                      const reactions = post.reactions || [];
+                      const comments = post.comments || [];
+                      const currentUserId =
+                        currentUser?._id || currentUser?.id || currentUser?.userId;
+                      const myReaction = reactions.find((r) => {
+                        const uid = typeof r.user_id === 'object' ? r.user_id?._id : r.user_id;
+                        return uid && currentUserId && String(uid) === String(currentUserId);
+                      });
+                      const isCommentsOpen =
+                        expandedComments[post._id] ?? comments.length > 0;
+                      const canInteract = isMember || isClubAdmin;
+                      const postAllowsComments = post.commentsEnabled !== false;
+
+                      return (
+                        <div className="mt-3 pt-3 border-t border-gray-100 space-y-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            {/* Reaction Buttons */}
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {REACTION_OPTIONS.map((opt) => {
+                                const { Icon: ReactionIcon } = opt;
+                                const count = reactions.filter(
+                                  (r) => r.type === opt.type
+                                ).length;
+                                const isSelected = myReaction?.type === opt.type;
+                                const burstKey = reactionBursts[`${post._id}:${opt.type}`];
+
+                                return (
+                                  <button
+                                    key={opt.type}
+                                    type="button"
+                                    disabled={!canInteract || reactingPostId === post._id}
+                                    onClick={() => handleReactPost(post._id, opt.type, isSelected)}
+                                    title={opt.label}
+                                    aria-label={opt.label}
+                                    className={`group relative inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-all duration-150 ${
+                                      isSelected
+                                        ? opt.activeClass
+                                        : 'bg-[#f8fafc] border-gray-200 text-gray-600 hover:bg-slate-100'
+                                    } ${
+                                      canInteract
+                                        ? 'cursor-pointer hover:-translate-y-0.5 hover:scale-105 active:scale-90'
+                                        : 'opacity-60 cursor-not-allowed'
+                                    }`}
+                                  >
+                                    {burstKey && (
+                                      <>
+                                        <span
+                                          key={`ring-${burstKey}`}
+                                          aria-hidden="true"
+                                          className={`pointer-events-none absolute inset-0 rounded-full border-2 animate-react-ring ${opt.ringClass}`}
+                                        />
+                                        <span
+                                          key={`float-${burstKey}`}
+                                          aria-hidden="true"
+                                          className="pointer-events-none absolute left-1/2 -top-1 z-20 animate-react-float drop-shadow-sm"
+                                        >
+                                          <ReactionIcon className={`w-5 h-5 ${opt.popColorClass}`} />
+                                        </span>
+                                      </>
+                                    )}
+                                    <ReactionIcon
+                                      key={burstKey ? `icon-${burstKey}` : 'icon-idle'}
+                                      className={`w-3.5 h-3.5 transition-transform duration-150 ${
+                                        burstKey
+                                          ? 'animate-react-pop'
+                                          : canInteract
+                                            ? 'group-hover:scale-110'
+                                            : ''
+                                      } ${
+                                        isSelected && opt.type === 'love' ? 'fill-rose-500' : ''
+                                      }`}
+                                    />
+                                    {count > 0 && <span>{count}</span>}
+                                  </button>
+                                );
+                              })}
+                            </div>
+
+                            {/* Comment Toggle / Status Pill */}
+                            {postAllowsComments ? (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setExpandedComments((prev) => ({
+                                    ...prev,
+                                    [post._id]: !isCommentsOpen,
+                                  }))
+                                }
+                                className="inline-flex items-center gap-1.5 text-xs font-semibold text-gray-500 hover:text-[#0b1b32] cursor-pointer"
+                              >
+                                <MessageSquare className="w-3.5 h-3.5" />
+                                {comments.length}{' '}
+                                {comments.length === 1 ? 'Comment' : 'Comments'}
+                              </button>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-gray-400">
+                                <MessageSquareOff className="w-3.5 h-3.5" />
+                                Comments Off
+                              </span>
+                            )}
+                          </div>
+
+                          {/* Comments Section */}
+                          {!postAllowsComments ? (
+                            <p className="text-[11px] text-gray-400 italic">
+                              Comments are turned off for this post.
+                            </p>
+                          ) : (
+                            isCommentsOpen && (
+                              <div className="space-y-2.5 bg-[#f8fafc] rounded-xl p-3 border border-gray-100">
+                                {comments.length === 0 ? (
+                                  <p className="text-[11px] text-gray-400">
+                                    No comments yet. Be the first to comment!
+                                  </p>
+                                ) : (
+                                  <div className="space-y-2">
+                                    {comments.map((c) => {
+                                      const cUser =
+                                        typeof c.user_id === 'object' ? c.user_id : null;
+                                      const cUserId = cUser?._id || c.user_id;
+                                      const cName = cUser?.firstName
+                                        ? `${cUser.firstName} ${cUser.lastName || ''}`.trim()
+                                        : 'Club Member';
+                                      const canDeleteComment =
+                                        isClubAdmin ||
+                                        (cUserId &&
+                                          currentUserId &&
+                                          String(cUserId) === String(currentUserId));
+
+                                      return (
+                                        <div
+                                          key={c._id}
+                                          className="flex items-start justify-between gap-2 bg-white rounded-lg p-2.5 border border-gray-100"
+                                        >
+                                          <div className="flex items-start gap-2 min-w-0">
+                                            <div className="w-6 h-6 rounded-full bg-blue-100 text-blue-700 font-bold text-[10px] flex items-center justify-center shrink-0 mt-0.5">
+                                              {getInitials(cName)}
+                                            </div>
+                                            <div className="min-w-0">
+                                              <div className="flex items-center gap-2">
+                                                <span className="text-xs font-bold text-[#0b1b32]">
+                                                  {cName}
+                                                </span>
+                                                <span className="text-[10px] text-gray-400">
+                                                  {c.createdAt
+                                                    ? new Date(c.createdAt).toLocaleDateString()
+                                                    : ''}
+                                                </span>
+                                              </div>
+                                              <p className="text-xs text-gray-600 break-words">
+                                                {c.text}
+                                              </p>
+                                            </div>
+                                          </div>
+
+                                          {canDeleteComment && (
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                handleDeleteComment(post._id, c._id)
+                                              }
+                                              title="Delete comment"
+                                              className="text-gray-400 hover:text-red-600 p-1 cursor-pointer shrink-0"
+                                            >
+                                              <Trash2 className="w-3 h-3" />
+                                            </button>
+                                          )}
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+
+                                {canInteract && (
+                                  <form
+                                    onSubmit={(e) => handleAddComment(e, post._id)}
+                                    className="flex items-center gap-2 pt-1"
+                                  >
+                                    <input
+                                      type="text"
+                                      value={commentInputs[post._id] || ''}
+                                      onChange={(e) =>
+                                        setCommentInputs((prev) => ({
+                                          ...prev,
+                                          [post._id]: e.target.value,
+                                        }))
+                                      }
+                                      placeholder="Write a comment..."
+                                      className="flex-1 bg-white border border-gray-200 rounded-lg px-3 py-1.5 text-xs text-[#0b1b32] placeholder-gray-400 focus:outline-none focus:border-[#0b1b32]"
+                                    />
+                                    <button
+                                      type="submit"
+                                      disabled={submittingCommentId === post._id}
+                                      className="bg-[#0b1b32] hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-semibold px-3 py-1.5 rounded-lg inline-flex items-center gap-1 cursor-pointer"
+                                    >
+                                      <Send className="w-3 h-3" />
+                                      Post
+                                    </button>
+                                  </form>
+                                )}
+                              </div>
+                            )
+                          )}
+                        </div>
+                      );
+                    })()}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    if (sectionKey === 'members' && canViewAllSections) {
+      return (
+        <div key="members" {...getSectionCardProps('members')}>
+          <div {...getSectionHeaderProps('members')}>
+            <div className="flex items-center gap-2.5">
+              {canEdit && (
+                <GripVertical className="w-4 h-4 text-gray-400 shrink-0" />
+              )}
+              <h2 className="text-[16px] font-bold text-[#0b1b32]">Club Members</h2>
+              <span className="text-xs text-gray-400 font-medium">
+                {members.length} Enrolled
+              </span>
+            </div>
+            {canEdit && (
+              <button
+                type="button"
+                draggable={false}
+                onDragStart={(e) => e.stopPropagation()}
+                className="bg-[#0b1b32] hover:bg-slate-800 text-white text-xs font-medium px-3.5 py-1.5 rounded-lg transition-colors cursor-pointer"
+              >
+                + Invite
+              </button>
+            )}
+          </div>
+
+          <hr className="border-gray-100 mb-3" />
+
+          {/* Per-Club Member XP & Tier Progress Card */}
+          {isMember && myMembership && (
+            <div className="mb-4">
+              <MemberTierCard
+                xp={myMembership.xp ?? 0}
+                tier={myMembership.tier}
+                userName={`${club.club_name} • ${myMembership.club_role || 'Member'}`}
+              />
+            </div>
+          )}
+
+          {members.length === 0 ? (
+            <div className="bg-[#f4f6f9] rounded-xl p-8 text-center border border-dashed border-gray-300">
+              <p className="text-gray-400 text-xs">No members enrolled yet.</p>
+            </div>
+          ) : (
+            <div className="divide-y divide-gray-100">
+              {members.map((member, index) => {
+                const u = typeof member.user_id === 'object' ? member.user_id : member.user;
+                const memberName = u?.firstName
+                  ? `${u.firstName} ${u.lastName || ''}`.trim()
+                  : u?.name || member.name || `Member ${index + 1}`;
+                const memberEmail = u?.email || member.email || '';
+                const memberRole = member.club_role || member.role || 'MEMBER';
+
+                return (
+                  <div key={member._id || index} className="py-3 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-9 h-9 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center text-xs font-bold shrink-0">
+                        {getInitials(memberName)}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <p className="text-sm font-bold text-[#0b1b32] truncate">{memberName}</p>
+                          <TierBadge tier={member.tier} xp={member.xp} />
+                        </div>
+                        {memberEmail && (
+                          <p className="text-xs text-gray-400 truncate">{memberEmail}</p>
+                        )}
+                      </div>
+                    </div>
+
+                    <span className="text-[10px] font-bold px-2.5 py-1 rounded-full bg-gray-100 text-gray-600 shrink-0 uppercase">
+                      {memberRole}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Footer */}
+          <div className="mt-4 pt-3.5 border-t border-gray-100 flex items-center justify-between">
+            {canEdit ? (
+              <Link
+                to={`/clubmembermanage/${club._id}`}
+                className="text-xs font-semibold text-blue-600 hover:underline"
+              >
+                View Full Roster ({members.length})
+              </Link>
+            ) : (
+              <span className="text-xs text-gray-400">
+                {members.length} Active {members.length === 1 ? 'Member' : 'Members'}
+              </span>
+            )}
+            <span className="text-[11px] text-gray-400">
+              Status: <span className="capitalize font-medium">{club.status}</span>
+            </span>
+          </div>
+        </div>
+      );
+    }
+
+    return null;
+  };
 
   return (
     <div className="min-h-screen bg-[#eef1f6] font-sans flex flex-col">
@@ -647,13 +1493,25 @@ function ClubPage() {
                   </span>
                   <span className="text-xs text-gray-400 hidden sm:inline">
                     {isEditMode
-                      ? '• You can now update club info, posts, events, and announcements.'
+                      ? '• Drag section headers to reorder windows, or update club info, posts, events, and announcements.'
                       : '• You are viewing this page as club members and visitors see it.'}
                   </span>
                 </div>
 
                 {/* Toggle Switch */}
                 <div className="flex items-center gap-3">
+                  {canEdit && isCustomLayout && (
+                    <button
+                      type="button"
+                      onClick={handleResetLayout}
+                      disabled={isSavingLayout}
+                      className="flex items-center gap-1 text-xs font-semibold text-gray-500 hover:text-[#0b1b32] bg-gray-100 hover:bg-gray-200 px-2.5 py-1 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+                      title="Reset sections to default order"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      Reset Layout
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => handleToggleEditMode(false)}
@@ -893,605 +1751,17 @@ function ClubPage() {
               </div>
             </div>
 
-            {/* ==================== TOP ROW: ANNOUNCEMENTS & EVENTS ==================== */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              {/* Latest Announcements */}
-              <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-200 flex flex-col">
-                <div className="flex items-center justify-between mb-4">
-                  <div className="flex items-center gap-2.5">
-                    <h2 className="text-[16px] font-bold text-[#0b1b32]">Latest Announcements</h2>
-                    <span className="text-[11px] font-semibold text-blue-600 bg-blue-50 px-2 py-0.5 rounded-full">
-                      {announcements.length} Active
-                    </span>
-                  </div>
-                  {canEdit && (
-                    <button className="bg-[#0b1b32] hover:bg-slate-800 text-white text-xs font-medium px-3.5 py-1.5 rounded-lg transition-colors cursor-pointer">
-                      + New
-                    </button>
-                  )}
-                </div>
-
-                <hr className="border-gray-100 mb-4" />
-
-                {announcements.length === 0 ? (
-                  <div className="flex-1 bg-[#f4f6f9] rounded-xl p-8 text-center border border-dashed border-gray-300 flex items-center justify-center">
-                    <p className="text-gray-400 text-xs">No announcements posted yet.</p>
-                  </div>
-                ) : (
-                  <div className="space-y-4">
-                    {announcements.map((item) => (
-                      <div
-                        key={item._id}
-                        className="p-4 rounded-xl border border-gray-100 bg-[#fafbfd] hover:border-gray-200 transition-colors"
-                      >
-                        <div className="flex items-center justify-between gap-2 mb-2">
-                          <div className="flex items-center gap-2">
-                            <span
-                              className={`text-[10px] font-bold px-2 py-0.5 rounded ${
-                                item.priority === 'URGENT'
-                                  ? 'bg-red-500 text-white'
-                                  : 'bg-blue-100 text-blue-600'
-                              }`}
-                            >
-                              {item.priority || 'UPDATE'}
-                            </span>
-                            <span className="text-[11px] text-gray-400">
-                              {item.createdAt ? new Date(item.createdAt).toLocaleDateString() : 'Recent'}
-                            </span>
-                          </div>
-                        </div>
-
-                        <h3 className="text-sm font-bold text-[#0b1b32] mb-1">
-                          {item.title || 'Announcement'}
-                        </h3>
-                        <p className="text-xs text-gray-500 leading-relaxed">
-                          {item.content || item.message || item.description}
-                        </p>
-                      </div>
-                    ))}
-                  </div>
-                )}
+            {/* ==================== CLUB SECTIONS AUTO-PACKED COLUMNS ==================== */}
+            <div className="flex flex-col gap-6 lg:grid lg:grid-cols-2 lg:items-start">
+              <div className="contents lg:flex lg:flex-col lg:gap-6">
+                {leftColumnKeys.map((sectionKey) => renderSectionCard(sectionKey))}
               </div>
-
-              {/* Upcoming Events */}
-              <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-200 flex flex-col">
-                <div className="flex items-center justify-between mb-4">
-                  <div className="flex items-center gap-2.5">
-                    <h2 className="text-[16px] font-bold text-[#0b1b32]">Upcoming Events</h2>
-                    <span className="text-[11px] font-semibold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full">
-                      {events.length} Scheduled
-                    </span>
-                  </div>
-                  {canEdit && (
-                    <button className="bg-[#0b1b32] hover:bg-slate-800 text-white text-xs font-medium px-3.5 py-1.5 rounded-lg transition-colors cursor-pointer">
-                      + Add Event
-                    </button>
-                  )}
+              {rightColumnKeys.length > 0 && (
+                <div className="contents lg:flex lg:flex-col lg:gap-6">
+                  {rightColumnKeys.map((sectionKey) => renderSectionCard(sectionKey))}
                 </div>
-
-                <hr className="border-gray-100 mb-4" />
-
-                {events.length === 0 ? (
-                  <div className="flex-1 bg-[#f4f6f9] rounded-xl p-8 text-center border border-dashed border-gray-300 flex items-center justify-center">
-                    <p className="text-gray-400 text-xs">No upcoming events scheduled.</p>
-                  </div>
-                ) : (
-                  <div className="space-y-4">
-                    {events.map((event) => {
-                      const eventDate = event.date ? new Date(event.date) : null;
-                      const month = eventDate
-                        ? eventDate.toLocaleString('en-US', { month: 'short' }).toUpperCase()
-                        : 'TBA';
-                      const day = eventDate ? eventDate.getDate() : '--';
-
-                      return (
-                        <div
-                          key={event._id}
-                          className="p-4 rounded-xl border border-gray-100 bg-[#fafbfd] hover:border-gray-200 transition-colors flex gap-4 items-start"
-                        >
-                          <div className="bg-[#0b1b32] text-white rounded-xl w-12 h-14 flex flex-col items-center justify-center shrink-0 shadow-sm">
-                            <span className="text-[9px] font-semibold uppercase tracking-wider text-slate-300">
-                              {month}
-                            </span>
-                            <span className="text-lg font-bold leading-tight">{day}</span>
-                          </div>
-
-                          <div className="flex-1 min-w-0">
-                            <div className="flex items-start justify-between gap-2">
-                              <h3 className="text-sm font-bold text-[#0b1b32] leading-snug">
-                                {event.title || event.event_name || 'Club Event'}
-                              </h3>
-                              {event.category && (
-                                <span className="text-[10px] font-bold px-2 py-0.5 rounded shrink-0 bg-blue-100 text-blue-600">
-                                  {event.category}
-                                </span>
-                              )}
-                            </div>
-
-                            <p className="text-xs text-gray-400 mt-1">
-                              {event.time || 'Time TBA'} • {event.location || 'Campus'}
-                            </p>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
+              )}
             </div>
-
-            {/* ==================== BOTTOM ROW: ACTIVITIES & MEMBERS (JOINED MEMBERS / ADMINS ONLY) ==================== */}
-            {canViewAllSections && (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-              {/* Recent Activities */}
-              <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-200 flex flex-col">
-                <div className="flex items-center justify-between mb-4">
-                  <h2 className="text-[16px] font-bold text-[#0b1b32]">Recent Activities</h2>
-                  {canEdit && (
-                    <button className="text-xs text-gray-400 hover:text-gray-600 cursor-pointer">
-                      Feed Moderation
-                    </button>
-                  )}
-                </div>
-
-                {/* Create Post Box (Edit Mode Only) */}
-                {canEdit && (
-                  <form
-                    onSubmit={handlePublishPost}
-                    className="border border-gray-200 rounded-xl p-4 bg-[#fafbfd] mb-5 space-y-3"
-                  >
-                    <div className="flex items-start gap-3">
-                      <div className="w-8 h-8 rounded-full bg-[#0b1b32] text-white flex items-center justify-center text-xs font-bold shrink-0 mt-0.5">
-                        {getInitials(
-                          currentUser?.firstName
-                            ? `${currentUser.firstName} ${currentUser.lastName || ''}`
-                            : club.club_name
-                        )}
-                      </div>
-                      <div className="flex-1 space-y-2">
-                        <input
-                          type="text"
-                          value={postTitle}
-                          onChange={(e) => setPostTitle(e.target.value)}
-                          placeholder="Post title (e.g. Robotics Workshop Highlights)"
-                          className="w-full bg-white border border-gray-200 rounded-lg px-3 py-2 text-xs font-semibold text-[#0b1b32] placeholder-gray-400 focus:outline-none focus:border-[#0b1b32]"
-                        />
-                        <textarea
-                          rows="2"
-                          value={postText}
-                          onChange={(e) => setPostText(e.target.value)}
-                          placeholder="Share a club achievement, event highlight, or update..."
-                          className="w-full bg-white border border-gray-200 rounded-lg px-3 py-2 text-xs text-gray-700 placeholder-gray-400 resize-none focus:outline-none focus:border-[#0b1b32]"
-                        />
-                      </div>
-                    </div>
-
-                    {postImage.trim() && (
-                      <div className="relative pl-11">
-                        <img
-                          src={getImageUrl(postImage.trim())}
-                          alt="Post preview"
-                          className="w-full h-auto max-h-[500px] object-cover rounded-xl border border-gray-200"
-                          onError={(e) => {
-                            e.currentTarget.style.display = 'none';
-                          }}
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setPostImage('')}
-                          title="Remove image"
-                          className="absolute top-2 right-2 bg-black/60 hover:bg-black/80 text-white rounded-full p-1 cursor-pointer"
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    )}
-
-                    <div className="flex flex-wrap items-center justify-between gap-3 pt-2.5 border-t border-gray-200/70">
-                      <div className="flex flex-wrap items-center gap-3">
-                        <button
-                          type="button"
-                          onClick={() => setImageModalTarget('create')}
-                          className={`text-xs flex items-center gap-1.5 cursor-pointer px-2.5 py-1 rounded-md transition-colors ${
-                            postImage
-                              ? 'bg-blue-50 text-blue-700 font-semibold'
-                              : 'text-gray-500 hover:text-[#0b1b32]'
-                          }`}
-                        >
-                          <ImageIcon className="w-3.5 h-3.5" />
-                          {postImage ? 'Change Image' : 'Add Image'}
-                        </button>
-
-                        {/* Toggle Comments On/Off for this post */}
-                        <button
-                          type="button"
-                          role="switch"
-                          aria-checked={commentsEnabled}
-                          onClick={() => setCommentsEnabled((prev) => !prev)}
-                          className={`text-xs flex items-center gap-1.5 cursor-pointer px-2.5 py-1 rounded-md border transition-colors ${
-                            commentsEnabled
-                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200 font-semibold'
-                              : 'bg-slate-100 text-gray-500 border-gray-200 font-medium'
-                          }`}
-                        >
-                          {commentsEnabled ? (
-                            <MessageSquare className="w-3.5 h-3.5" />
-                          ) : (
-                            <MessageSquareOff className="w-3.5 h-3.5" />
-                          )}
-                          Comments: {commentsEnabled ? 'On' : 'Off'}
-                        </button>
-                      </div>
-
-                      <button
-                        type="submit"
-                        disabled={isPublishing}
-                        className="bg-[#0b1b32] hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-medium px-4 py-1.5 rounded-lg transition-colors cursor-pointer"
-                      >
-                        {isPublishing ? 'Publishing...' : 'Publish Post'}
-                      </button>
-                    </div>
-                  </form>
-                )}
-
-                {/* Activity Feed */}
-                {activities.length === 0 ? (
-                  <div className="bg-[#f4f6f9] rounded-xl p-8 text-center border border-dashed border-gray-300">
-                    <p className="text-gray-400 text-xs">No club posts yet.</p>
-                  </div>
-                ) : (
-                  <div className="space-y-4">
-                    {activities.map((post) => {
-                      const postImageSrc = post.post_image || post.image_path || post.image;
-                      const postDate = post.publish_date || post.createdAt;
-                      const postDesc = post.description || post.content || post.caption;
-
-                      return (
-                        <div key={post._id} className="border border-gray-100 rounded-xl p-4 bg-white">
-                          <div className="flex items-start justify-between gap-3 mb-2.5">
-                            <div className="flex items-center gap-3">
-                              <div className="w-9 h-9 rounded-full bg-amber-100 text-amber-800 font-bold text-xs flex items-center justify-center shrink-0">
-                                {getInitials(post.authorName || post.author?.name || club.club_name)}
-                              </div>
-                              <div>
-                                <div className="flex items-center gap-2">
-                                  <h4 className="text-sm font-bold text-[#0b1b32] leading-tight">
-                                    {post.authorName || post.author?.name || club.club_name}
-                                  </h4>
-                                  {post.post_id && (
-                                    <span className="text-[10px] font-semibold bg-slate-100 text-slate-500 px-1.5 py-0.5 rounded">
-                                      {post.post_id}
-                                    </span>
-                                  )}
-                                </div>
-                                <p className="text-[10px] uppercase tracking-wider text-gray-400 font-medium">
-                                  {postDate ? new Date(postDate).toLocaleDateString() : 'JUST NOW'}
-                                </p>
-                              </div>
-                            </div>
-
-                            {canEdit && (
-                              <div className="flex items-center gap-1.5 shrink-0">
-                                <button
-                                  type="button"
-                                  onClick={() => openEditModal(post)}
-                                  title="Edit post"
-                                  className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-[#0b1b32] bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
-                                >
-                                  <Pencil className="w-3 h-3" />
-                                  Edit
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setDeletingPost(post)}
-                                  title="Delete post"
-                                  className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-red-600 bg-red-50 hover:bg-red-100 rounded-lg transition-colors cursor-pointer"
-                                >
-                                  <Trash2 className="w-3 h-3" />
-                                  Delete
-                                </button>
-                              </div>
-                            )}
-                          </div>
-
-                          {post.post_title && (
-                            <h5 className="text-sm font-bold text-[#0b1b32] mb-1">
-                              {post.post_title}
-                            </h5>
-                          )}
-
-                          {postDesc && (
-                            <p className="text-xs text-gray-600 leading-relaxed mb-3">
-                              {postDesc}
-                            </p>
-                          )}
-
-                          {postImageSrc && (
-                            <img
-                              src={getImageUrl(postImageSrc)}
-                              alt={post.post_title || 'Activity'}
-                              style={{ objectPosition: getImagePosition(postImageSrc) }}
-                              className="w-full h-auto max-h-[520px] object-cover rounded-xl border border-gray-100"
-                            />
-                          )}
-
-                          {/* Reactions & Comments Bar */}
-                          {(() => {
-                            const reactions = post.reactions || [];
-                            const comments = post.comments || [];
-                            const currentUserId =
-                              currentUser?._id || currentUser?.id || currentUser?.userId;
-                            const myReaction = reactions.find((r) => {
-                              const uid = typeof r.user_id === 'object' ? r.user_id?._id : r.user_id;
-                              return uid && currentUserId && String(uid) === String(currentUserId);
-                            });
-                            const isCommentsOpen =
-                              expandedComments[post._id] ?? comments.length > 0;
-                            const canInteract = isMember || isClubAdmin;
-                            const postAllowsComments = post.commentsEnabled !== false;
-
-                            return (
-                              <div className="mt-3 pt-3 border-t border-gray-100 space-y-3">
-                                <div className="flex flex-wrap items-center justify-between gap-2">
-                                  {/* Reaction Buttons */}
-                                  <div className="flex flex-wrap items-center gap-1.5">
-                                    {REACTION_OPTIONS.map((opt) => {
-                                      const { Icon: ReactionIcon } = opt;
-                                      const count = reactions.filter(
-                                        (r) => r.type === opt.type
-                                      ).length;
-                                      const isSelected = myReaction?.type === opt.type;
-
-                                      return (
-                                        <button
-                                          key={opt.type}
-                                          type="button"
-                                          disabled={!canInteract || reactingPostId === post._id}
-                                          onClick={() => handleReactPost(post._id, opt.type)}
-                                          title={opt.label}
-                                          aria-label={opt.label}
-                                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors ${
-                                            isSelected
-                                              ? opt.activeClass
-                                              : 'bg-[#f8fafc] border-gray-200 text-gray-600 hover:bg-slate-100'
-                                          } ${
-                                            canInteract
-                                              ? 'cursor-pointer'
-                                              : 'opacity-60 cursor-not-allowed'
-                                          }`}
-                                        >
-                                          <ReactionIcon className="w-3.5 h-3.5" />
-                                          {count > 0 && <span>{count}</span>}
-                                        </button>
-                                      );
-                                    })}
-                                  </div>
-
-                                  {/* Comment Toggle / Status Pill */}
-                                  {postAllowsComments ? (
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        setExpandedComments((prev) => ({
-                                          ...prev,
-                                          [post._id]: !isCommentsOpen,
-                                        }))
-                                      }
-                                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-gray-500 hover:text-[#0b1b32] cursor-pointer"
-                                    >
-                                      <MessageSquare className="w-3.5 h-3.5" />
-                                      {comments.length}{' '}
-                                      {comments.length === 1 ? 'Comment' : 'Comments'}
-                                    </button>
-                                  ) : (
-                                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-gray-400">
-                                      <MessageSquareOff className="w-3.5 h-3.5" />
-                                      Comments Off
-                                    </span>
-                                  )}
-                                </div>
-
-                                {/* Comments Section */}
-                                {!postAllowsComments ? (
-                                  <p className="text-[11px] text-gray-400 italic">
-                                    Comments are turned off for this post.
-                                  </p>
-                                ) : (
-                                  isCommentsOpen && (
-                                    <div className="space-y-2.5 bg-[#f8fafc] rounded-xl p-3 border border-gray-100">
-                                      {comments.length === 0 ? (
-                                        <p className="text-[11px] text-gray-400">
-                                          No comments yet. Be the first to comment!
-                                        </p>
-                                      ) : (
-                                        <div className="space-y-2">
-                                          {comments.map((c) => {
-                                            const cUser =
-                                              typeof c.user_id === 'object' ? c.user_id : null;
-                                            const cUserId = cUser?._id || c.user_id;
-                                            const cName = cUser?.firstName
-                                              ? `${cUser.firstName} ${cUser.lastName || ''}`.trim()
-                                              : 'Club Member';
-                                            const canDeleteComment =
-                                              isClubAdmin ||
-                                              (cUserId &&
-                                                currentUserId &&
-                                                String(cUserId) === String(currentUserId));
-
-                                            return (
-                                              <div
-                                                key={c._id}
-                                                className="flex items-start justify-between gap-2 bg-white rounded-lg p-2.5 border border-gray-100"
-                                              >
-                                                <div className="flex items-start gap-2 min-w-0">
-                                                  <div className="w-6 h-6 rounded-full bg-blue-100 text-blue-700 font-bold text-[10px] flex items-center justify-center shrink-0 mt-0.5">
-                                                    {getInitials(cName)}
-                                                  </div>
-                                                  <div className="min-w-0">
-                                                    <div className="flex items-center gap-2">
-                                                      <span className="text-xs font-bold text-[#0b1b32]">
-                                                        {cName}
-                                                      </span>
-                                                      <span className="text-[10px] text-gray-400">
-                                                        {c.createdAt
-                                                          ? new Date(c.createdAt).toLocaleDateString()
-                                                          : ''}
-                                                      </span>
-                                                    </div>
-                                                    <p className="text-xs text-gray-600 break-words">
-                                                      {c.text}
-                                                    </p>
-                                                  </div>
-                                                </div>
-
-                                                {canDeleteComment && (
-                                                  <button
-                                                    type="button"
-                                                    onClick={() =>
-                                                      handleDeleteComment(post._id, c._id)
-                                                    }
-                                                    title="Delete comment"
-                                                    className="text-gray-400 hover:text-red-600 p-1 cursor-pointer shrink-0"
-                                                  >
-                                                    <Trash2 className="w-3 h-3" />
-                                                  </button>
-                                                )}
-                                              </div>
-                                            );
-                                          })}
-                                        </div>
-                                      )}
-
-                                      {canInteract && (
-                                        <form
-                                          onSubmit={(e) => handleAddComment(e, post._id)}
-                                          className="flex items-center gap-2 pt-1"
-                                        >
-                                          <input
-                                            type="text"
-                                            value={commentInputs[post._id] || ''}
-                                            onChange={(e) =>
-                                              setCommentInputs((prev) => ({
-                                                ...prev,
-                                                [post._id]: e.target.value,
-                                              }))
-                                            }
-                                            placeholder="Write a comment..."
-                                            className="flex-1 bg-white border border-gray-200 rounded-lg px-3 py-1.5 text-xs text-[#0b1b32] placeholder-gray-400 focus:outline-none focus:border-[#0b1b32]"
-                                          />
-                                          <button
-                                            type="submit"
-                                            disabled={submittingCommentId === post._id}
-                                            className="bg-[#0b1b32] hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-semibold px-3 py-1.5 rounded-lg inline-flex items-center gap-1 cursor-pointer"
-                                          >
-                                            <Send className="w-3 h-3" />
-                                            Post
-                                          </button>
-                                        </form>
-                                      )}
-                                    </div>
-                                  )
-                                )}
-                              </div>
-                            );
-                          })()}
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-
-              {/* Club Members */}
-              <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-200 flex flex-col">
-                <div className="flex items-center justify-between mb-4">
-                  <div className="flex items-center gap-2.5">
-                    <h2 className="text-[16px] font-bold text-[#0b1b32]">Club Members</h2>
-                    <span className="text-xs text-gray-400 font-medium">
-                      {members.length} Enrolled
-                    </span>
-                  </div>
-                  {canEdit && (
-                    <button className="bg-[#0b1b32] hover:bg-slate-800 text-white text-xs font-medium px-3.5 py-1.5 rounded-lg transition-colors cursor-pointer">
-                      + Invite
-                    </button>
-                  )}
-                </div>
-
-                <hr className="border-gray-100 mb-3" />
-
-                {/* Per-Club Member XP & Tier Progress Card */}
-                {isMember && myMembership && (
-                  <div className="mb-4">
-                    <MemberTierCard
-                      xp={myMembership.xp ?? 0}
-                      tier={myMembership.tier}
-                      userName={`${club.club_name} • ${myMembership.club_role || 'Member'}`}
-                    />
-                  </div>
-                )}
-
-                {members.length === 0 ? (
-                  <div className="bg-[#f4f6f9] rounded-xl p-8 text-center border border-dashed border-gray-300">
-                    <p className="text-gray-400 text-xs">No members enrolled yet.</p>
-                  </div>
-                ) : (
-                  <div className="divide-y divide-gray-100">
-                    {members.map((member, index) => {
-                      const u = typeof member.user_id === 'object' ? member.user_id : member.user;
-                      const memberName = u?.firstName
-                        ? `${u.firstName} ${u.lastName || ''}`.trim()
-                        : u?.name || member.name || `Member ${index + 1}`;
-                      const memberEmail = u?.email || member.email || '';
-                      const memberRole = member.club_role || member.role || 'MEMBER';
-
-                      return (
-                        <div key={member._id || index} className="py-3 flex items-center justify-between gap-3">
-                          <div className="flex items-center gap-3 min-w-0">
-                            <div className="w-9 h-9 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center text-xs font-bold shrink-0">
-                              {getInitials(memberName)}
-                            </div>
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2 flex-wrap">
-                                <p className="text-sm font-bold text-[#0b1b32] truncate">{memberName}</p>
-                                <TierBadge tier={member.tier} xp={member.xp} />
-                              </div>
-                              {memberEmail && (
-                                <p className="text-xs text-gray-400 truncate">{memberEmail}</p>
-                              )}
-                            </div>
-                          </div>
-
-                          <span className="text-[10px] font-bold px-2.5 py-1 rounded-full bg-gray-100 text-gray-600 shrink-0 uppercase">
-                            {memberRole}
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-
-                {/* Footer */}
-                <div className="mt-4 pt-3.5 border-t border-gray-100 flex items-center justify-between">
-                  {canEdit ? (
-                    <Link
-                      to={`/clubmembermanage/${club._id}`}
-                      className="text-xs font-semibold text-blue-600 hover:underline"
-                    >
-                      View Full Roster ({members.length})
-                    </Link>
-                  ) : (
-                    <span className="text-xs text-gray-400">
-                      {members.length} Active {members.length === 1 ? 'Member' : 'Members'}
-                    </span>
-                  )}
-                  <span className="text-[11px] text-gray-400">
-                    Status: <span className="capitalize font-medium">{club.status}</span>
-                  </span>
-                </div>
-              </div>
-            </div>
-            )}
           </div>
         </main>
       </div>

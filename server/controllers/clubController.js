@@ -550,7 +550,7 @@ export const updateClub = async (req, res) => {
       });
     }
 
-    const { club_name, category, description, logo_path, banner_path } = req.body || {};
+    const { club_name, category, description, logo_path, banner_path, section_order } = req.body || {};
 
     if (club_name !== undefined) {
       if (!String(club_name).trim()) {
@@ -575,6 +575,21 @@ export const updateClub = async (req, res) => {
     if (description !== undefined) club.description = String(description);
     if (logo_path !== undefined) club.logo_path = String(logo_path).trim();
     if (banner_path !== undefined) club.banner_path = String(banner_path).trim();
+
+    if (section_order !== undefined) {
+      if (!Array.isArray(section_order)) {
+        return res.status(400).json({
+          success: false,
+          message: "section_order must be an array"
+        });
+      }
+      const validKeys = ["announcements", "events", "activities", "members"];
+      const normalized = [...new Set(section_order.filter((key) => validKeys.includes(key)))];
+      validKeys.forEach((key) => {
+        if (!normalized.includes(key)) normalized.push(key);
+      });
+      club.section_order = normalized;
+    }
 
     const updatedClub = await club.save();
 

@@ -74,7 +74,11 @@ const ClubSchema = new mongoose.Schema(
         type: mongoose.Schema.Types.ObjectId,
         ref: "ClubPost"
       }
-    ]
+    ],
+    section_order: {
+      type: [String],
+      default: ["announcements", "events", "activities", "members"]
+    }
   },
   {
     timestamps: true
