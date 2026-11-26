@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import TopNav from '../components/Dashboard/TopNavbar';
 import SideBar from '../components/Dashboard/ClubmanageSide';
-import { TierBadge } from '../components/MemberTierCard';
+import { TierBadge, GlobalRankStatsBar } from '../components/MemberTierCard';
 import { useAuth } from '../context/AuthContext';
 
 const API_BASE_URL = 'http://localhost:4000';
@@ -46,6 +46,7 @@ export default function ClubMemberManage() {
   const adminUserId = auth?.user?.user_id;
 
   const [club, setClub] = useState(null);
+  const [rankStats, setRankStats] = useState(null);
   const [members, setMembers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -94,6 +95,12 @@ export default function ClubMemberManage() {
 
         setClub(fetchedClub);
         setMembers(fetchedClub.membership || []);
+        axios
+          .get(`${API_BASE_URL}/api/auth/rank-stats`)
+          .then((statsRes) => {
+            if (statsRes?.data?.data) setRankStats(statsRes.data.data);
+          })
+          .catch(() => {});
       } catch (err) {
         const msg = err.response?.data?.message || 'Failed to load club members.';
         setError(msg);
@@ -274,13 +281,17 @@ export default function ClubMemberManage() {
                   Club Members — {club.club_name}
                 </h2>
 
-                <div className="flex items-center justify-between mb-8 pb-6 border-b border-grey-200">
+                <div className="flex items-center justify-between mb-6 pb-6 border-b border-grey-200">
                   <div className="max-w-2xl">
                     <p className="text-regular-body text-grey-300">
                       Manage enrolled members for your club. Promote members to leadership roles (Secretary, Treasure, President) or remove members from the roster.
                     </p>
                   </div>
                 </div>
+
+                {rankStats && (
+                  <GlobalRankStatsBar rankStats={rankStats} compact={true} className="mb-5" />
+                )}
 
                 {/* Table Toolbar */}
                 <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
@@ -400,10 +411,16 @@ export default function ClubMemberManage() {
                                           (You)
                                         </span>
                                       )}
-                                      <TierBadge tier={member.tier} xp={member.xp} showXp={true} />
+                                      <TierBadge
+                                        tier={userObj.tier || member.tier}
+                                        xp={userObj.xp ?? member.xp}
+                                        showXp={true}
+                                        scope="global"
+                                      />
                                     </div>
                                     <div className="text-caption text-grey-300">
                                       {userObj.email || userObj.user_id || ''}
+                                      {` • ${member.xp ?? 0} XP in this club`}
                                     </div>
                                   </div>
                                 </div>

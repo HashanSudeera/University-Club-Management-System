@@ -24,6 +24,7 @@ import ClubManage from "./pages/ClubManage";
 import ClubMemberManage from "./pages/ClubMemberManage";
 import OTPVerification from "./pages/OTPVerification";
 import ResetPassword from "./pages/ResetPassword";
+import Ranking from "./pages/Ranking";
 
 
 function App() {
@@ -207,6 +208,14 @@ function App() {
               <ClubRegister />
               </PrivateRoute>
             } 
+          />
+          <Route
+            path="/ranking"
+            element={
+              <PrivateRoute>
+                <Ranking />
+              </PrivateRoute>
+            }
           />
           
         </Routes>

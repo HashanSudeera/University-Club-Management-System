@@ -14,6 +14,7 @@ import { REFRESH_TOKEN_SECRET, ACCESS_TOKEN_SECRET } from "../config.js";
 
 //utilits
 import getNextSequence from "../utils/generateId.js";
+import { calculateGlobalTier, getGlobalRankStats, getGlobalLeaderboard } from "../utils/gamification.js";
 import otpGenerator from 'otp-generator';
 
 
@@ -81,7 +82,9 @@ const register = async (req, res) => {
         address: user.address,
         email: user.email,
         role: user.role,
-        academicYear: user.academicYear
+        academicYear: user.academicYear,
+        xp: user.xp ?? 0,
+        tier: user.tier || calculateGlobalTier(user.xp ?? 0),
       },
     });
 
@@ -146,6 +149,8 @@ const login = async (req, res) => {
         email: user.email,
         role: user.role,
         academicYear: user.academicYear,
+        xp: user.xp ?? 0,
+        tier: user.tier || calculateGlobalTier(user.xp ?? 0),
       },
     });
 
@@ -190,6 +195,8 @@ const refreshToken = async (req, res) => {
         email: user.email,
         role: user.role,
         academicYear: user.academicYear,
+        xp: user.xp ?? 0,
+        tier: user.tier || calculateGlobalTier(user.xp ?? 0),
       },
     });
   } catch (error) {
@@ -221,14 +228,49 @@ const getProfile = async (req, res) => {
       return res.status(404).json({ message: "User not found" });
     }
 
-    const memberships = await Membership.find({ user_id: req.user.id })
-      .populate("club_id", "club_id club_name category description banner_path logo_path status")
-      .sort({ join_date: -1 });
+    const [memberships, rankStats] = await Promise.all([
+      Membership.find({ user_id: req.user.id })
+        .populate("club_id", "club_id club_name category description banner_path logo_path status")
+        .sort({ join_date: -1 }),
+      getGlobalRankStats(),
+    ]);
 
-    res.status(200).json({ ...user.toObject(), memberships });
+    const summedClubXp = memberships.reduce(
+      (sum, m) => sum + Math.max(0, Number(m.xp) || 0),
+      0
+    );
+    const resolvedGlobalXp = memberships.length > 0 ? summedClubXp : Math.max(0, Number(user.xp) || 0);
+    const resolvedGlobalTier = calculateGlobalTier(resolvedGlobalXp);
+
+    if (user.xp !== resolvedGlobalXp || user.tier !== resolvedGlobalTier) {
+      user.xp = resolvedGlobalXp;
+      user.tier = resolvedGlobalTier;
+      await user.save();
+    }
+
+    res.status(200).json({
+      ...user.toObject(),
+      xp: resolvedGlobalXp,
+      tier: resolvedGlobalTier,
+      memberships,
+      rankStats,
+    });
   } catch (error) {
     console.error("Error fetching profile:", error);
     return res.status(500).json({ message: "Server error" });
+  }
+};
+
+const getRankStats = async (req, res) => {
+  try {
+    const [stats, leaderboard] = await Promise.all([
+      getGlobalRankStats(),
+      getGlobalLeaderboard(25),
+    ]);
+    return res.status(200).json({ success: true, data: stats, leaderboard });
+  } catch (error) {
+    console.error("Error fetching global rank stats:", error);
+    return res.status(500).json({ success: false, message: "Server error" });
   }
 };
 
@@ -360,4 +402,4 @@ const resetPassword = async (req, res) => {
 
 
 
-export { register, login, refreshToken, logout, getProfile, updateProfile, getXpHistory, generate_OTP, verifyOTP, resetPassword };
+export { register, login, refreshToken, logout, getProfile, updateProfile, getXpHistory, getRankStats, generate_OTP, verifyOTP, resetPassword };

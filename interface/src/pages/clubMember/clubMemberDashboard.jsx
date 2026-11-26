@@ -173,9 +173,9 @@ const ClubMemberDashboard = () => {
                     })}
                   </div>
 
-                  {/* Per-Club Tier Progress Cards */}
+                  {/* Separate Progress Card for Each Joined Club */}
                   <div className="space-y-3 pt-2">
-                    <h3 className="text-lg font-bold text-blue-950">My Club Tier Progress</h3>
+                    <h3 className="text-lg font-bold text-blue-950">My Club Progress Cards</h3>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       {memberships.map((m) => {
                         const club = typeof m.club_id === 'object' ? m.club_id : null;

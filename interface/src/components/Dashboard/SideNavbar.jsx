@@ -9,7 +9,8 @@ import {
   Megaphone, 
   PanelLeftClose, 
   PanelLeftOpen,
-  UserCheck
+  UserCheck,
+  Trophy
 } from 'lucide-react';
 
 const SideNavbar = () => {
@@ -94,6 +95,13 @@ const SideNavbar = () => {
           <span className={`text-[10px] md:text-large-body whitespace-nowrap ${!isSidebarOpen && 'md:hidden'}`}>
             <span className="md:hidden">News</span>
             <span className="hidden md:inline">Announcements</span>
+          </span>
+        </NavLink>
+
+        <NavLink to="/ranking" className={getLinkClassName}>
+          <Trophy size={20} className="shrink-0" />
+          <span className={`text-[10px] md:text-large-body whitespace-nowrap ${!isSidebarOpen && 'md:hidden'}`}>
+            Ranking
           </span>
         </NavLink>
         

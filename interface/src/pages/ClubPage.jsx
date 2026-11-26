@@ -333,7 +333,7 @@ function ClubPage() {
           `Joined ${club.club_name}! +${reward.pointsEarned} XP earned`
         );
         if (reward.leveledUp) {
-          toast.success(`Level Up! You reached ${reward.tier} Tier ★`);
+          toast.success(`Global Level Up! You reached ${reward.tier} Rank ★`);
         }
       } else {
         toast.success(res.data?.message || `Joined ${club.club_name}!`);
@@ -1367,7 +1367,7 @@ function ClubPage() {
       return (
         <div key="members" {...getSectionCardProps('members')}>
           <div {...getSectionHeaderProps('members')}>
-            <div className="flex items-center gap-2.5">
+              <div className="flex items-center gap-2.5 flex-wrap">
               {canEdit && (
                 <GripVertical className="w-4 h-4 text-gray-400 shrink-0" />
               )}
@@ -1390,12 +1390,12 @@ function ClubPage() {
 
           <hr className="border-gray-100 mb-3" />
 
-          {/* Per-Club Member XP & Tier Progress Card */}
+          {/* This Club Member Progress Card */}
           {isMember && myMembership && (
             <div className="mb-4">
               <MemberTierCard
                 xp={myMembership.xp ?? 0}
-                tier={myMembership.tier}
+                tier={myMembership.tier || 'Bronze'}
                 userName={`${club.club_name} • ${myMembership.club_role || 'Member'}`}
               />
             </div>
@@ -1424,7 +1424,7 @@ function ClubPage() {
                       <div className="min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
                           <p className="text-sm font-bold text-[#0b1b32] truncate">{memberName}</p>
-                          <TierBadge tier={member.tier} xp={member.xp} />
+                          <TierBadge tier={member.tier || 'Bronze'} xp={member.xp ?? 0} />
                         </div>
                         {memberEmail && (
                           <p className="text-xs text-gray-400 truncate">{memberEmail}</p>
@@ -1655,7 +1655,7 @@ function ClubPage() {
                       )}
                     </div>
                     <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                      {members.length} Total Roster
+                      {members.length} Club Members
                     </span>
                   </div>
 

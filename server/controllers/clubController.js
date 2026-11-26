@@ -3,7 +3,12 @@ import ClubPost from "../models/ClubPost.js";
 import Membership from "../models/Membership.js";
 import User from "../models/User.js";
 import getNextSequence from "../utils/generateId.js";
-import { awardXP } from "../utils/gamification.js";
+import {
+  awardXP,
+  calculateGlobalTier,
+  getGlobalScoresByUserIds,
+  syncUserGlobalXp,
+} from "../utils/gamification.js";
 import mongoose from "mongoose";
 
 // Resolve club by MongoDB _id or custom club_id (e.g., "CLB-0001")
@@ -204,7 +209,7 @@ export const getClubById = async (req, res) => {
         path: "membership",
         populate: {
           path: "user_id",
-          select: "user_id firstName lastName email academicYear createdAt"
+          select: "user_id firstName lastName email academicYear xp tier createdAt"
         }
       })
       .populate("event")
@@ -221,7 +226,24 @@ export const getClubById = async (req, res) => {
       return res.status(404).json({ message: "Club not found" });
     }
 
-    res.status(200).json(club);
+    const clubData = club.toObject();
+    const memberUserIds = (clubData.membership || [])
+      .map((m) => m.user_id?._id)
+      .filter(Boolean);
+    const globalScores = await getGlobalScoresByUserIds(memberUserIds);
+
+    clubData.membership = (clubData.membership || []).map((m) => {
+      if (m.user_id && typeof m.user_id === "object") {
+        const summedXp = globalScores.get(String(m.user_id._id));
+        const resolvedGlobalXp =
+          summedXp !== undefined ? summedXp : Math.max(0, Number(m.user_id.xp) || 0);
+        m.user_id.xp = resolvedGlobalXp;
+        m.user_id.tier = calculateGlobalTier(resolvedGlobalXp);
+      }
+      return m;
+    });
+
+    res.status(200).json(clubData);
   } catch (error) {
     res.status(500).json({ message: "Server error", error: error.message });
   }
@@ -665,7 +687,7 @@ export const updateClubMemberRole = async (req, res) => {
 
     membership.club_role = club_role;
     await membership.save();
-    await membership.populate("user_id", "user_id firstName lastName email academicYear createdAt");
+    await membership.populate("user_id", "user_id firstName lastName email academicYear xp tier createdAt");
 
     res.status(200).json({
       success: true,
@@ -797,7 +819,7 @@ export const joinClub = async (req, res) => {
 
     const updatedMembership = await Membership.findById(newMembership._id).populate(
       "user_id",
-      "user_id firstName lastName email academicYear createdAt"
+      "user_id firstName lastName email academicYear xp tier createdAt"
     );
 
     res.status(201).json({
@@ -860,6 +882,8 @@ export const leaveClub = async (req, res) => {
         { $pull: { clubs: club._id } }
       )
     ]);
+
+    await syncUserGlobalXp(req.user.id);
 
     res.status(200).json({
       success: true,

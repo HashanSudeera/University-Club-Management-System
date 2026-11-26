@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import TopNavbar from '../components/Dashboard/TopNavbar.jsx';
 import SideNavbar from '../components/Dashboard/SideNavbar.jsx';
-import MemberTierCard, { TierBadge } from '../components/MemberTierCard.jsx';
+import MemberTierCard, { TierBadge, GlobalRankStatsBar } from '../components/MemberTierCard.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 
 const API_BASE_URL = 'http://localhost:4000';
@@ -59,6 +59,7 @@ function ClubMemberProfile() {
   const token = auth?.accessToken || localStorage.getItem('token');
 
   const [userProfile, setUserProfile] = useState(null);
+  const [rankStats, setRankStats] = useState(null);
   const [memberships, setMemberships] = useState([]);
   const [selectedClubId, setSelectedClubId] = useState(clubId || '');
   const [clubDetails, setClubDetails] = useState(null);
@@ -67,11 +68,11 @@ function ClubMemberProfile() {
   const [loadingClub, setLoadingClub] = useState(false);
   const [error, setError] = useState('');
 
-  // 1. Fetch user's profile and all joined club memberships
+  // 1. Fetch user's global profile, rank counts, global XP history, and all joined club memberships
   useEffect(() => {
     const fetchMemberships = async () => {
       if (!token) {
-        setError('Please log in to view your club member profiles.');
+        setError('Please log in to view your member profile.');
         setLoadingProfile(false);
         return;
       }
@@ -79,16 +80,24 @@ function ClubMemberProfile() {
       try {
         setLoadingProfile(true);
         setError('');
-        const res = await axios.get(`${API_BASE_URL}/api/auth/me`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        const user = res.data;
+        const [profileRes, xpRes] = await Promise.all([
+          axios.get(`${API_BASE_URL}/api/auth/me`, {
+            headers: { Authorization: `Bearer ${token}` },
+          }),
+          axios.get(`${API_BASE_URL}/api/auth/xp-history`, {
+            headers: { Authorization: `Bearer ${token}` },
+          }),
+        ]);
+
+        const user = profileRes.data;
         const list = (user?.memberships || []).filter(
           (m) => m.club_id && typeof m.club_id === 'object'
         );
 
         setUserProfile(user);
+        setRankStats(user?.rankStats || null);
         setMemberships(list);
+        setXpLogs(xpRes.data?.data || []);
 
         if (list.length > 0) {
           const matched = clubId
@@ -122,7 +131,7 @@ function ClubMemberProfile() {
 
   const activeClubSummary = activeMembership?.club_id || null;
 
-  // 2. Fetch full club details + per-club XP history whenever active club changes
+  // 2. Fetch full club details whenever selected club changes
   useEffect(() => {
     const activeId = activeClubSummary?._id;
     if (!activeId || !token) return;
@@ -130,18 +139,10 @@ function ClubMemberProfile() {
     const fetchClubProfileData = async () => {
       try {
         setLoadingClub(true);
-        const [clubRes, xpRes] = await Promise.all([
-          axios.get(`${API_BASE_URL}/api/clubs/${activeId}`, {
-            headers: { Authorization: `Bearer ${token}` },
-          }),
-          axios.get(`${API_BASE_URL}/api/auth/xp-history`, {
-            params: { clubId: activeId },
-            headers: { Authorization: `Bearer ${token}` },
-          }),
-        ]);
-
+        const clubRes = await axios.get(`${API_BASE_URL}/api/clubs/${activeId}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
         setClubDetails(clubRes.data);
-        setXpLogs(xpRes.data?.data || []);
       } catch (err) {
         console.error('Error loading club profile details:', err);
       } finally {
@@ -193,17 +194,14 @@ function ClubMemberProfile() {
                 <h1 className="text-2xl md:text-3xl font-bold text-[#0b1b32]">
                   Club Member Profile
                 </h1>
-                <p className="text-xs md:text-sm text-gray-500">
-                  {fullName} • Independent gamification profile for each joined club
-                </p>
               </div>
 
-              {memberships.length > 0 && (
+              <div className="flex items-center gap-2">
                 <span className="bg-white border border-gray-200 px-4 py-2 rounded-xl text-xs font-bold text-[#0b1b32] shadow-xs">
                   {memberships.length}{' '}
-                  {memberships.length === 1 ? 'Club Profile' : 'Club Profiles'}
+                  {memberships.length === 1 ? 'Joined Club' : 'Joined Clubs'}
                 </span>
-              )}
+              </div>
             </div>
 
             {loadingProfile ? (
@@ -216,65 +214,64 @@ function ClubMemberProfile() {
               <div className="bg-white rounded-2xl p-10 text-center border border-red-200 text-red-600 text-sm font-semibold">
                 {error}
               </div>
-            ) : memberships.length === 0 ? (
-              <div className="bg-white rounded-2xl p-12 text-center border border-dashed border-gray-300 space-y-3">
-                <Award className="w-10 h-10 text-blue-400 mx-auto" />
-                <h2 className="text-lg font-bold text-[#0b1b32]">No Club Profiles Yet</h2>
-                <p className="text-xs md:text-sm text-gray-500 max-w-md mx-auto">
-                  Join a club to unlock your club member profile, earn +20 XP, and track your tier and recent activities for each club.
-                </p>
-                <Link
-                  to="/explore"
-                  className="inline-block bg-[#0b1b32] hover:bg-slate-800 text-white text-xs font-semibold px-5 py-2.5 rounded-lg transition-colors"
-                >
-                  Explore Clubs
-                </Link>
-              </div>
             ) : (
               <>
-                {/* Per-Club Switcher (1 tab per joined club) */}
-                <div className="bg-white p-3 rounded-2xl border border-gray-200 shadow-xs">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400 px-1 mb-2">
-                    Select Club Profile ({memberships.length})
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    {memberships.map((m) => {
-                      const c = m.club_id;
-                      const isActive = String(c._id) === String(activeClubSummary?._id);
-
-                      return (
-                        <button
-                          key={m._id}
-                          type="button"
-                          onClick={() => handleSelectClub(c._id)}
-                          className={`flex items-center gap-2.5 px-3.5 py-2 rounded-xl border text-left transition-all cursor-pointer ${
-                            isActive
-                              ? 'bg-[#031428] text-white border-[#031428] shadow-sm'
-                              : 'bg-[#f8fafc] hover:bg-blue-50 text-[#0b1b32] border-gray-200'
-                          }`}
-                        >
-                          <div className="w-7 h-7 rounded-full bg-white text-[#0b1b32] border border-gray-200 overflow-hidden flex items-center justify-center text-[10px] font-bold shrink-0">
-                            {c.logo_path ? (
-                              <img
-                                src={getImageUrl(c.logo_path)}
-                                alt={c.club_name}
-                                className="w-full h-full object-cover"
-                              />
-                            ) : (
-                              getInitials(c.club_name)
-                            )}
-                          </div>
-                          <span className="text-xs font-bold whitespace-nowrap">
-                            {c.club_name}
-                          </span>
-                          <span className="bg-white rounded-full">
-                            <TierBadge tier={m.tier} xp={m.xp} />
-                          </span>
-                        </button>
-                      );
-                    })}
+                {/* Separate Progress Card for Each Joined Club */}
+                {memberships.length === 0 ? (
+                  <div className="bg-white rounded-2xl p-12 text-center border border-dashed border-gray-300 space-y-3">
+                    <Award className="w-10 h-10 text-blue-400 mx-auto" />
+                    <h2 className="text-lg font-bold text-[#0b1b32]">No Joined Clubs Yet</h2>
+                    <p className="text-xs md:text-sm text-gray-500 max-w-md mx-auto">
+                      You start at Bronze level. Join clubs and participate in events to earn XP and level up to Silver and Gold globally.
+                    </p>
+                    <Link
+                      to="/explore"
+                      className="inline-block bg-[#0b1b32] hover:bg-slate-800 text-white text-xs font-semibold px-5 py-2.5 rounded-lg transition-colors"
+                    >
+                      Explore Clubs
+                    </Link>
                   </div>
-                </div>
+                ) : (
+                  <>
+                    <div className="bg-white p-5 rounded-2xl border border-gray-200 shadow-xs space-y-4">
+                      <div className="flex items-center justify-between flex-wrap gap-2">
+                        <div>
+                          <h2 className="text-base md:text-lg font-bold text-[#0b1b32]">
+                            Club Progress Cards ({memberships.length})
+                          </h2>
+                          <p className="text-xs text-gray-500">
+                            Click any club progress card to view its details and posts
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        {memberships.map((m) => {
+                          const c = m.club_id;
+                          const isActive = String(c._id) === String(activeClubSummary?._id);
+
+                          return (
+                            <button
+                              key={m._id}
+                              type="button"
+                              onClick={() => handleSelectClub(c._id)}
+                              className={`text-left rounded-2xl transition-all cursor-pointer ${
+                                isActive
+                                  ? 'ring-2 ring-blue-500 ring-offset-2'
+                                  : 'hover:opacity-95'
+                              }`}
+                            >
+                              <MemberTierCard
+                                xp={m.xp ?? 0}
+                                tier={m.tier || 'Bronze'}
+                                userName={`${c.club_name} • ${m.club_role || 'Member'}`}
+                                className="h-full"
+                              />
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
 
                 {/* Selected Club Details + Member Tier Card */}
                 {activeMembership && activeClubSummary && (
@@ -372,45 +369,40 @@ function ClubMemberProfile() {
                       </div>
                     </div>
 
-                    {/* Club Tier Card */}
-                    <MemberTierCard
-                      xp={activeMembership.xp ?? 0}
-                      tier={activeMembership.tier || 'Bronze'}
-                      userName={`${activeClubSummary.club_name} • ${fullName}`}
-                    />
-
                     {/* XP Gains & Recent Club Activities */}
                     <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-                      {/* Left: XP Gain History for this Club */}
+                      {/* Left: Global XP Gain History across all clubs */}
                       <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-200 space-y-4">
                         <div className="flex items-center justify-between">
                           <div className="flex items-center gap-2">
                             <Sparkles className="w-4 h-4 text-amber-500" />
                             <h3 className="text-[16px] font-bold text-[#0b1b32]">
-                              XP Gains in {activeClubSummary.club_name}
+                              Global XP Gain History
                             </h3>
                           </div>
                           <span className="text-xs font-bold text-[#0b1b32] bg-slate-100 px-2.5 py-1 rounded-full">
-                            {activeMembership.xp ?? 0} XP Total
+                            {userProfile?.xp ?? 0} Global XP
                           </span>
                         </div>
 
                         <hr className="border-gray-100" />
 
-                        {loadingClub ? (
+                        {loadingProfile ? (
                           <p className="text-xs text-gray-400 py-6 text-center animate-pulse">
                             Loading XP history...
                           </p>
                         ) : xpLogs.length === 0 ? (
                           <div className="bg-[#f4f6f9] rounded-xl p-6 text-center border border-dashed border-gray-300">
                             <p className="text-xs text-gray-500">
-                              No XP activity recorded in this club yet.
+                              No XP activity recorded yet. Join clubs or attend events to gain XP!
                             </p>
                           </div>
                         ) : (
                           <div className="divide-y divide-gray-100">
                             {xpLogs.map((log) => {
                               const meta = XP_ACTION_LABELS[log.action];
+                              const clubLabel =
+                                typeof log.clubId === 'object' ? log.clubId?.club_name : '';
                               return (
                                 <div
                                   key={log._id}
@@ -419,6 +411,7 @@ function ClubMemberProfile() {
                                   <div>
                                     <p className="text-sm font-bold text-[#0b1b32]">
                                       {meta?.label || log.action.replace(/_/g, ' ')}
+                                      {clubLabel ? ` — ${clubLabel}` : ''}
                                     </p>
                                     <p className="text-[11px] text-gray-400">
                                       {new Date(log.createdAt).toLocaleString()}
@@ -436,7 +429,7 @@ function ClubMemberProfile() {
                         {/* XP Earning Guide */}
                         <div className="bg-[#f8fafc] border border-gray-100 rounded-xl p-3.5 space-y-2">
                           <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400">
-                            How to Earn XP in This Club
+                            How to Earn Global XP
                           </p>
                           <div className="flex flex-wrap gap-2">
                             {Object.entries(XP_ACTION_LABELS).map(([key, item]) => (
@@ -453,6 +446,8 @@ function ClubMemberProfile() {
                     </div>
                   </>
                 )}
+              </>
+            )}
               </>
             )}
           </div>

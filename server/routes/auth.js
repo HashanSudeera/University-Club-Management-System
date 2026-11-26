@@ -9,6 +9,7 @@ import {
   getProfile,
   updateProfile,
   getXpHistory,
+  getRankStats,
   generate_OTP,
   verifyOTP,
   resetPassword,
@@ -25,6 +26,7 @@ router.get("/refresh", refreshToken);
 router.get("/me", verifyToken, getProfile);
 router.put("/me", verifyToken, updateProfile);
 router.get("/xp-history", verifyToken, getXpHistory);
+router.get("/rank-stats", getRankStats);
 
 //email verifications
 router.post("/generateOTP",generate_OTP);

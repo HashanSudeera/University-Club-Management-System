@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import axios from 'axios';
 import toast, { Toaster } from 'react-hot-toast';
 import Navbar from '../components/Navbar';
-import MemberTierCard from '../components/MemberTierCard';
+import MemberTierCard, { TierBadge, GlobalRankStatsBar } from '../components/MemberTierCard';
 import { useAuth } from '../context/AuthContext';
 
 const API_BASE_URL = 'http://localhost:4000';
@@ -21,6 +21,8 @@ function UserProfile() {
   };
 
   const [formData, setFormData] = useState(initialFormState);
+  const [globalGamification, setGlobalGamification] = useState({ xp: 0, tier: 'Bronze' });
+  const [rankStats, setRankStats] = useState(null);
   const [memberships, setMemberships] = useState([]);
   const [xpHistory, setXpHistory] = useState([]);
   const [saving, setSaving] = useState(false);
@@ -48,6 +50,11 @@ function UserProfile() {
             universityEmail: u.email || '',
             address: u.address || '',
           });
+          setGlobalGamification({
+            xp: u.xp ?? 0,
+            tier: u.tier || 'Bronze',
+          });
+          setRankStats(u.rankStats || null);
           setMemberships(u.memberships || []);
         }
         setXpHistory(historyRes.data?.data || []);
@@ -125,19 +132,24 @@ function UserProfile() {
       <Navbar />
 
       <div className="max-w-4xl mx-auto p-6 md:p-8 font-sans space-y-6 mt-4">
-        {/* Per-Club Gamification Profiles */}
-        <div className="bg-white p-6 md:p-8 rounded-xl shadow-sm border border-gray-100 space-y-4">
+        {/* Per-Club Separate Progress Cards + Final Global Score Section */}
+        <div className="bg-white p-6 md:p-8 rounded-xl shadow-sm border border-gray-100 space-y-6">
           <div className="flex items-center justify-between">
-            <h2 className="text-xl font-bold text-[#031428]">My Club Tiers & XP</h2>
+            <div>
+              <h2 className="text-xl font-bold text-[#031428]">My Club Progress Cards</h2>
+              <p className="text-xs text-gray-500 mt-0.5">
+                Separate Bronze, Silver, and Gold progress card for each club you joined
+              </p>
+            </div>
             <Link to="/explore" className="text-xs font-semibold text-blue-600 hover:underline">
               Explore Clubs →
             </Link>
           </div>
 
           {memberships.length === 0 ? (
-            <div className="bg-gray-50 rounded-xl p-6 text-center border border-dashed border-gray-200">
+            <div className="bg-gray-50 rounded-xl p-5 text-center border border-dashed border-gray-200">
               <p className="text-sm text-gray-500">
-                Join a club to start earning per-club XP and unlocking Bronze, Silver, and Gold tiers.
+                Join a club to unlock a club progress card and build your Global Reputation Score.
               </p>
             </div>
           ) : (
@@ -161,6 +173,34 @@ function UserProfile() {
               })}
             </div>
           )}
+
+          {/* Finally: Profile Global Score & Rank Counts */}
+          <div className="pt-4 border-t border-gray-100 space-y-4">
+            <div className="flex items-center justify-between flex-wrap gap-2">
+              <div>
+                <h3 className="text-lg font-bold text-[#031428]">My Global Reputation Score</h3>
+                <p className="text-xs text-gray-500">
+                  Total score combined across all {memberships.length}{' '}
+                  {memberships.length === 1 ? 'joined club' : 'joined clubs'}
+                </p>
+              </div>
+              <TierBadge
+                tier={globalGamification.tier}
+                xp={globalGamification.xp}
+                showXp={true}
+                scope="global"
+              />
+            </div>
+
+            <MemberTierCard
+              xp={globalGamification.xp}
+              tier={globalGamification.tier}
+              scope="global"
+              userName={`${`${formData.firstName} ${formData.lastName}`.trim() || 'Member'} • Global Reputation Score`}
+            />
+
+            {rankStats && <GlobalRankStatsBar rankStats={rankStats} />}
+          </div>
         </div>
 
         {/* Personal Info Form Card */}

@@ -52,7 +52,25 @@ const TIER_CONFIG = {
   },
 };
 
-const calculateTier = (xp = 0) => {
+const TIER_THRESHOLDS = {
+  club: {
+    Bronze: { min: 0, nextMin: 200, nextTier: 'Silver' },
+    Silver: { min: 200, nextMin: 500, nextTier: 'Gold' },
+    Gold: { min: 500, nextMin: null, nextTier: null },
+  },
+  global: {
+    Bronze: { min: 0, nextMin: 350, nextTier: 'Silver' },
+    Silver: { min: 350, nextMin: 650, nextTier: 'Gold' },
+    Gold: { min: 650, nextMin: null, nextTier: null },
+  },
+};
+
+const calculateTier = (xp = 0, scope = 'club') => {
+  if (scope === 'global') {
+    if (xp >= 650) return 'Gold';
+    if (xp >= 350) return 'Silver';
+    return 'Bronze';
+  }
   if (xp >= 500) return 'Gold';
   if (xp >= 200) return 'Silver';
   return 'Bronze';
@@ -61,11 +79,11 @@ const calculateTier = (xp = 0) => {
 /**
  * Compact inline tier pill for member lists and headers.
  */
-export function TierBadge({ tier, xp, showXp = false }) {
+export function TierBadge({ tier, xp, showXp = false, scope = 'club' }) {
   const hasNumericXp = xp !== undefined && xp !== null && !Number.isNaN(Number(xp));
   const safeXp = hasNumericXp ? Math.max(0, Number(xp)) : 0;
   const resolvedTier = hasNumericXp
-    ? calculateTier(safeXp)
+    ? calculateTier(safeXp, scope)
     : TIER_CONFIG[tier]
     ? tier
     : 'Bronze';
@@ -94,21 +112,22 @@ export function TierBadge({ tier, xp, showXp = false }) {
  * Reusable card showing a member's current tier badge, XP total, progress bar, and remaining XP.
  * Card colors dynamically adapt to Bronze, Silver, and Gold tiers based on XP.
  */
-function MemberTierCard({ xp = 0, tier, userName = '', className = '' }) {
+function MemberTierCard({ xp = 0, tier, userName = '', scope = 'club', className = '' }) {
   const hasNumericXp = xp !== undefined && xp !== null && !Number.isNaN(Number(xp));
   const safeXp = hasNumericXp ? Math.max(0, Number(xp)) : 0;
   const resolvedTier = hasNumericXp
-    ? calculateTier(safeXp)
+    ? calculateTier(safeXp, scope)
     : TIER_CONFIG[tier]
     ? tier
     : 'Bronze';
   const cfg = TIER_CONFIG[resolvedTier];
+  const bounds = (TIER_THRESHOLDS[scope] || TIER_THRESHOLDS.club)[resolvedTier];
 
-  const isMaxTier = !cfg.nextMin;
-  const remaining = isMaxTier ? 0 : Math.max(0, cfg.nextMin - safeXp);
+  const isMaxTier = !bounds.nextMin;
+  const remaining = isMaxTier ? 0 : Math.max(0, bounds.nextMin - safeXp);
   const progressPercent = isMaxTier
     ? 100
-    : Math.min(100, Math.max(0, ((safeXp - cfg.min) / (cfg.nextMin - cfg.min)) * 100));
+    : Math.min(100, Math.max(0, ((safeXp - bounds.min) / (bounds.nextMin - bounds.min)) * 100));
 
   return (
     <div
@@ -188,14 +207,129 @@ function MemberTierCard({ xp = 0, tier, userName = '', className = '' }) {
           <span style={{ color: cfg.subText }} className="font-medium">
             {isMaxTier
               ? 'Maximum tier reached!'
-              : `${remaining} XP more to reach ${cfg.nextTier}`}
+              : `${remaining} XP more to reach ${bounds.nextTier}`}
           </span>
           {!isMaxTier && (
             <span style={{ color: cfg.subText }} className="font-semibold">
-              {safeXp} / {cfg.nextMin} XP
+              {safeXp} / {bounds.nextMin} XP
             </span>
           )}
         </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Displays global member counts across Bronze, Silver, and Gold ranks.
+ */
+export function GlobalRankStatsBar({ rankStats, compact = false, className = '' }) {
+  const gold = rankStats?.gold ?? 0;
+  const silver = rankStats?.silver ?? 0;
+  const bronze = rankStats?.bronze ?? 0;
+  const total = rankStats?.total ?? gold + silver + bronze;
+
+  const items = [
+    {
+      key: 'Gold',
+      label: 'Gold Members',
+      shortLabel: 'Gold',
+      range: '650+ XP',
+      count: gold,
+      color: '#FFD700',
+      textColor: '#854D0E',
+      bg: 'rgba(255, 215, 0, 0.14)',
+      border: 'rgba(255, 215, 0, 0.55)',
+    },
+    {
+      key: 'Silver',
+      label: 'Silver Members',
+      shortLabel: 'Silver',
+      range: '350–649 XP',
+      count: silver,
+      color: '#94A3B8',
+      textColor: '#334155',
+      bg: 'rgba(192, 192, 192, 0.22)',
+      border: 'rgba(148, 163, 184, 0.55)',
+    },
+    {
+      key: 'Bronze',
+      label: 'Bronze Members',
+      shortLabel: 'Bronze',
+      range: '0–349 XP',
+      count: bronze,
+      color: '#CD7F32',
+      textColor: '#8A4F16',
+      bg: 'rgba(205, 127, 50, 0.15)',
+      border: 'rgba(205, 127, 50, 0.5)',
+    },
+  ];
+
+  if (compact) {
+    return (
+      <div
+        className={`flex flex-wrap items-center gap-2 bg-[#f8fafc] border border-gray-200 rounded-xl px-3 py-2 ${className}`}
+      >
+        <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500 mr-1">
+          Global Ranks ({total}):
+        </span>
+        {items.map((item) => (
+          <span
+            key={item.key}
+            style={{
+              backgroundColor: item.bg,
+              borderColor: item.border,
+              color: item.textColor,
+            }}
+            className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-[11px] font-bold"
+          >
+            <span style={{ color: item.color }} aria-hidden="true">
+              ★
+            </span>
+            <span>{item.shortLabel}:</span>
+            <span>{item.count}</span>
+          </span>
+        ))}
+      </div>
+    );
+  }
+
+  return (
+    <div className={`space-y-2.5 ${className}`}>
+      <div className="flex items-center justify-between">
+        <p className="text-xs font-bold uppercase tracking-wider text-gray-500">
+          Global Member Ranks
+        </p>
+        <span className="text-xs font-semibold text-gray-500">
+          {total} {total === 1 ? 'Member' : 'Members'} Ranked
+        </span>
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        {items.map((item) => (
+          <div
+            key={item.key}
+            style={{
+              backgroundColor: item.bg,
+              borderColor: item.border,
+            }}
+            className="rounded-xl border px-4 py-3 flex items-center justify-between gap-3"
+          >
+            <div>
+              <div className="flex items-center gap-1.5">
+                <span style={{ color: item.color }} className="text-sm" aria-hidden="true">
+                  ★
+                </span>
+                <p style={{ color: item.textColor }} className="text-xs font-bold">
+                  {item.label}
+                </p>
+              </div>
+              <p className="text-[10px] text-gray-500 font-medium mt-0.5">{item.range}</p>
+            </div>
+            <span style={{ color: item.textColor }} className="text-2xl font-extrabold">
+              {item.count}
+            </span>
+          </div>
+        ))}
       </div>
     </div>
   );
