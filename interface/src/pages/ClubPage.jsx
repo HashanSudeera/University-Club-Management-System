@@ -29,6 +29,7 @@ import TopNavbar from '../components/Dashboard/TopNavbar';
 import SideNavbar from '../components/Dashboard/SideNavbar';
 import ImageUploadModal from '../components/ImageUploadModal';
 import MemberTierCard, { TierBadge } from '../components/MemberTierCard';
+import ClubTierBadge from '../components/ClubTierBadge';
 import { useAuth } from '../context/AuthContext';
 
 const API_BASE_URL = 'http://localhost:4000';
@@ -320,13 +321,19 @@ function ClubPage() {
 
       const newMembership = res.data?.data;
       const reward = res.data?.reward;
+      const clubGamification = res.data?.clubGamification;
 
-      if (newMembership) {
-        setClub((prev) => ({
-          ...prev,
+      setClub((prev) => ({
+        ...prev,
+        ...(newMembership && {
           membership: [...(prev.membership || []), newMembership],
-        }));
-      }
+        }),
+        ...(clubGamification && {
+          gamificationScore: clubGamification.gamificationScore,
+          clubTier: clubGamification.clubTier,
+          scoreBreakdown: clubGamification.scoreBreakdown,
+        }),
+      }));
 
       if (reward && !reward.alreadyAwarded && !reward.skipped) {
         toast.success(
@@ -362,6 +369,7 @@ function ClubPage() {
       });
 
       const currentUserId = currentUser?._id || currentUser?.id || currentUser?.userId;
+      const clubGamification = res.data?.clubGamification;
       setClub((prev) => ({
         ...prev,
         membership: (prev.membership || []).filter((m) => {
@@ -369,6 +377,11 @@ function ClubPage() {
           const rawUser = m.user_id || m.user || m.userId;
           const memberUserId = typeof rawUser === 'object' ? rawUser?._id : rawUser;
           return String(memberUserId) !== String(currentUserId);
+        }),
+        ...(clubGamification && {
+          gamificationScore: clubGamification.gamificationScore,
+          clubTier: clubGamification.clubTier,
+          scoreBreakdown: clubGamification.scoreBreakdown,
         }),
       }));
       setShowLeaveConfirm(false);
@@ -423,9 +436,15 @@ function ClubPage() {
       );
 
       const createdPost = res.data?.data || res.data;
+      const clubGamification = res.data?.clubGamification;
       setClub((prev) => ({
         ...prev,
         club_post: [createdPost, ...(prev.club_post || [])],
+        ...(clubGamification && {
+          gamificationScore: clubGamification.gamificationScore,
+          clubTier: clubGamification.clubTier,
+          scoreBreakdown: clubGamification.scoreBreakdown,
+        }),
       }));
       setPostTitle('');
       setPostText('');
@@ -512,9 +531,15 @@ function ClubPage() {
         { headers: { Authorization: `Bearer ${token}` } }
       );
 
+      const clubGamification = res.data?.clubGamification;
       setClub((prev) => ({
         ...prev,
         club_post: (prev.club_post || []).filter((p) => p._id !== deletingPost._id),
+        ...(clubGamification && {
+          gamificationScore: clubGamification.gamificationScore,
+          clubTier: clubGamification.clubTier,
+          scoreBreakdown: clubGamification.scoreBreakdown,
+        }),
       }));
       setDeletingPost(null);
       toast.success(res.data?.message || 'Club post deleted successfully!');
@@ -683,6 +708,21 @@ function ClubPage() {
     (a, b) => new Date(b.publish_date || b.createdAt || 0) - new Date(a.publish_date || a.createdAt || 0)
   );
   const members = club.membership || [];
+  const isClubOwnerMember = (member) => {
+    if (!club || !member) return false;
+    const rawUser = member.user_id || member.user || member.userId;
+    const memberUserId = typeof rawUser === 'object' ? rawUser?._id : rawUser;
+    const memberCustomUserId = typeof rawUser === 'object' ? rawUser?.user_id : null;
+    const creatorId = typeof club.createdBy === 'object' ? club.createdBy?._id : club.createdBy;
+
+    if (creatorId && memberUserId && String(memberUserId) === String(creatorId)) {
+      return true;
+    }
+    if (club.clubadmin_id && memberCustomUserId && memberCustomUserId === club.clubadmin_id) {
+      return true;
+    }
+    return false;
+  };
   const sectionOrder = normalizeSectionOrder(club.section_order);
   const isCustomLayout = sectionOrder.some((key, idx) => key !== DEFAULT_SECTION_ORDER[idx]);
 
@@ -1390,8 +1430,8 @@ function ClubPage() {
 
           <hr className="border-gray-100 mb-3" />
 
-          {/* This Club Member Progress Card */}
-          {isMember && myMembership && (
+          {/* Regular Member Progress Card (Excluded for Club Owner / Admin) */}
+          {isMember && myMembership && !isClubAdmin && !isClubOwnerMember(myMembership) && (
             <div className="mb-4">
               <MemberTierCard
                 xp={myMembership.xp ?? 0}
@@ -1414,6 +1454,7 @@ function ClubPage() {
                   : u?.name || member.name || `Member ${index + 1}`;
                 const memberEmail = u?.email || member.email || '';
                 const memberRole = member.club_role || member.role || 'MEMBER';
+                const isOwnerOrAdminRow = isClubOwnerMember(member);
 
                 return (
                   <div key={member._id || index} className="py-3 flex items-center justify-between gap-3">
@@ -1424,7 +1465,9 @@ function ClubPage() {
                       <div className="min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
                           <p className="text-sm font-bold text-[#0b1b32] truncate">{memberName}</p>
-                          <TierBadge tier={member.tier || 'Bronze'} xp={member.xp ?? 0} />
+                          {!isOwnerOrAdminRow && (
+                            <TierBadge tier={member.tier || 'Bronze'} xp={member.xp ?? 0} />
+                          )}
                         </div>
                         {memberEmail && (
                           <p className="text-xs text-gray-400 truncate">{memberEmail}</p>
@@ -1433,7 +1476,7 @@ function ClubPage() {
                     </div>
 
                     <span className="text-[10px] font-bold px-2.5 py-1 rounded-full bg-gray-100 text-gray-600 shrink-0 uppercase">
-                      {memberRole}
+                      {isOwnerOrAdminRow ? 'Club Admin' : memberRole}
                     </span>
                   </div>
                 );
@@ -1573,11 +1616,18 @@ function ClubPage() {
                   </span>
                 )}
 
+                {/* Club Tier Corner Ribbon */}
+                <ClubTierBadge
+                  variant="ribbon"
+                  clubTier={club.clubTier}
+                  score={club.gamificationScore}
+                />
+
                 {/* Edit Banner Button (Edit Mode Only) */}
                 {canEdit && (
                   <button
                     onClick={() => setShowBannerModal(true)}
-                    className="absolute top-4 right-4 bg-black/50 hover:bg-black/70 backdrop-blur-sm text-white text-xs font-medium px-3.5 py-2 rounded-lg border border-white/20 flex items-center gap-1.5 transition-colors cursor-pointer"
+                    className="absolute top-4 right-16 bg-black/50 hover:bg-black/70 backdrop-blur-sm text-white text-xs font-medium px-3.5 py-2 rounded-lg border border-white/20 flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
                     <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
                       <path strokeLinecap="round" strokeLinejoin="round" d="M3 7h4l2-2h6l2 2h4v12H3V7z" />
@@ -1621,9 +1671,11 @@ function ClubPage() {
                     )}
                   </div>
                   <div>
-                    <h1 className="text-xl md:text-2xl font-bold text-white tracking-tight">
-                      {club.club_name}
-                    </h1>
+                    <div className="flex items-center gap-2.5 flex-wrap">
+                      <h1 className="text-xl md:text-2xl font-bold text-white tracking-tight">
+                        {club.club_name}
+                      </h1>
+                    </div>
                     <p className="text-slate-300 text-xs md:text-sm max-w-md leading-snug mt-0.5">
                       {club.description || 'No description available for this club.'}
                     </p>

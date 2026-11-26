@@ -13,6 +13,7 @@ import {
 
 import TopNavbar from '../components/Dashboard/TopNavbar.jsx';
 import SideNavbar from '../components/Dashboard/SideNavbar.jsx';
+import ClubTierBadge from '../components/ClubTierBadge.jsx';
 
 const API_BASE_URL = 'http://localhost:4000';
 const PAGE_SIZE = 6;
@@ -217,6 +218,11 @@ const ClubExplore = () => {
                             ) : (
                               <ImageIcon size={60} className="text-[#031428]" strokeWidth={1.5} />
                             )}
+                            <ClubTierBadge
+                              variant="ribbon"
+                              clubTier={club.clubTier}
+                              score={club.gamificationScore}
+                            />
                             <span className="absolute bottom-2.5 right-2.5 bg-[#031428]/80 backdrop-blur-xs text-white text-[11px] font-semibold px-2.5 py-1 rounded-full flex items-center gap-1">
                               <Users size={12} />
                               {club.membership?.length || 0}

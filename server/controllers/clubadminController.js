@@ -4,6 +4,7 @@ import Event from "../models/Event.js";
 import Announcement from "../models/Announcement.js"; 
 import ClubPost from "../models/ClubPost.js"; 
 import mongoose from 'mongoose';
+import { recalculateClubGamification } from "../utils/clubGamification.js";
 
 export const getAdminClub = async (req, res) => {
   try {
@@ -41,10 +42,18 @@ export const getAdminClub = async (req, res) => {
       });
     }
 
+    const clubStats = await recalculateClubGamification(club._id);
+    const clubData = club.toObject();
+    if (clubStats) {
+      clubData.gamificationScore = clubStats.gamificationScore;
+      clubData.clubTier = clubStats.clubTier;
+      clubData.scoreBreakdown = clubStats.scoreBreakdown;
+    }
+
     // Return the successfully found and approved club
     return res.status(200).json({
       success: true,
-      data: club
+      data: clubData
     });
 
   } catch (error) {

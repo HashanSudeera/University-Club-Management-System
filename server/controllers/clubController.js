@@ -9,6 +9,7 @@ import {
   getGlobalScoresByUserIds,
   syncUserGlobalXp,
 } from "../utils/gamification.js";
+import { recalculateClubGamification } from "../utils/clubGamification.js";
 import mongoose from "mongoose";
 
 // Resolve club by MongoDB _id or custom club_id (e.g., "CLB-0001")
@@ -161,7 +162,7 @@ export const getAllClubs = async (req, res) => {
 
     const [clubs, total, categories] = await Promise.all([
       Club.find(filter)
-        .select("club_id club_name category description logo_path banner_path status membership createdAt")
+        .select("club_id club_name category description logo_path banner_path status membership gamificationScore clubTier scoreBreakdown createdAt")
         .sort(sortOption)
         .skip(skip)
         .limit(limitNum),
@@ -169,9 +170,23 @@ export const getAllClubs = async (req, res) => {
       Club.distinct("category", status !== "all" ? { status } : {})
     ]);
 
+    const refreshedStats = await Promise.all(
+      clubs.map((c) => recalculateClubGamification(c._id))
+    );
+
+    const enrichedClubs = clubs.map((c, idx) => {
+      const obj = c.toObject();
+      if (refreshedStats[idx]) {
+        obj.gamificationScore = refreshedStats[idx].gamificationScore;
+        obj.clubTier = refreshedStats[idx].clubTier;
+        obj.scoreBreakdown = refreshedStats[idx].scoreBreakdown;
+      }
+      return obj;
+    });
+
     res.status(200).json({
       success: true,
-      data: clubs,
+      data: enrichedClubs,
       categories: categories.filter(Boolean).sort(),
       pagination: {
         total,
@@ -182,6 +197,65 @@ export const getAllClubs = async (req, res) => {
     });
   } catch (error) {
     console.error("Error fetching clubs:", error);
+    res.status(500).json({
+      success: false,
+      message: "Server error",
+      error: error.message
+    });
+  }
+};
+
+
+/** GET: http://localhost:4000/api/clubs/leaderboard
+ * Returns approved clubs sorted by gamificationScore descending
+ */
+export const getClubLeaderboard = async (req, res) => {
+  try {
+    const clubs = await Club.find({ status: "approved" })
+      .select("club_id club_name category description logo_path banner_path createdBy clubadmin_id membership gamificationScore clubTier scoreBreakdown createdAt")
+      .lean();
+
+    const refreshedStats = await Promise.all(
+      clubs.map((c) => recalculateClubGamification(c._id))
+    );
+
+    const clubRankCounts = {
+      bronze: 0,
+      silver: 0,
+      gold: 0,
+      legend: 0,
+      total: 0,
+    };
+
+    const leaderboard = clubs
+      .map((c, idx) => {
+        const tier = refreshedStats[idx]?.clubTier ?? c.clubTier ?? "Bronze Club";
+        if (tier === "Legend Club") clubRankCounts.legend += 1;
+        else if (tier === "Gold Club") clubRankCounts.gold += 1;
+        else if (tier === "Silver Club") clubRankCounts.silver += 1;
+        else clubRankCounts.bronze += 1;
+        clubRankCounts.total += 1;
+
+        return {
+          ...c,
+          gamificationScore: refreshedStats[idx]?.gamificationScore ?? c.gamificationScore ?? 0,
+          clubTier: tier,
+          scoreBreakdown: refreshedStats[idx]?.scoreBreakdown ?? c.scoreBreakdown ?? {},
+        };
+      })
+      .sort(
+        (a, b) =>
+          (b.gamificationScore || 0) - (a.gamificationScore || 0) ||
+          String(a.club_name || "").localeCompare(String(b.club_name || ""))
+      );
+
+    res.status(200).json({
+      success: true,
+      data: leaderboard,
+      clubRankStats: clubRankCounts
+    });
+  } catch (error) {
+    console.error("Error fetching club leaderboard:", error);
     res.status(500).json({
       success: false,
       message: "Server error",
@@ -226,7 +300,14 @@ export const getClubById = async (req, res) => {
       return res.status(404).json({ message: "Club not found" });
     }
 
+    const clubStats = await recalculateClubGamification(club._id);
     const clubData = club.toObject();
+    if (clubStats) {
+      clubData.gamificationScore = clubStats.gamificationScore;
+      clubData.clubTier = clubStats.clubTier;
+      clubData.scoreBreakdown = clubStats.scoreBreakdown;
+    }
+
     const memberUserIds = (clubData.membership || [])
       .map((m) => m.user_id?._id)
       .filter(Boolean);
@@ -314,11 +395,14 @@ export const uploadClubPost = async (req, res) => {
     club.club_post.push(newPost._id);
     await club.save();
 
+    const clubGamification = await recalculateClubGamification(club._id);
+
     // 5. Send response
     res.status(201).json({
       success: true,
       message: "Club post uploaded successfully",
-      data: newPost
+      data: newPost,
+      clubGamification
     });
   } catch (error) {
     console.error("Error uploading club post:", error);
@@ -452,9 +536,12 @@ export const deleteClubPost = async (req, res) => {
       Club.updateOne({ _id: club._id }, { $pull: { club_post: post._id } })
     ]);
 
+    const clubGamification = await recalculateClubGamification(club._id);
+
     res.status(200).json({
       success: true,
-      message: "Club post deleted successfully"
+      message: "Club post deleted successfully",
+      clubGamification
     });
   } catch (error) {
     console.error("Error deleting club post:", error);
@@ -747,9 +834,13 @@ export const removeClubMember = async (req, res) => {
       User.updateOne({ _id: membership.user_id }, { $pull: { clubs: club._id } })
     ]);
 
+    await syncUserGlobalXp(membership.user_id);
+    const clubGamification = await recalculateClubGamification(club._id);
+
     res.status(200).json({
       success: true,
-      message: "Member removed from club successfully"
+      message: "Member removed from club successfully",
+      clubGamification
     });
   } catch (error) {
     console.error("Error removing club member:", error);
@@ -816,6 +907,8 @@ export const joinClub = async (req, res) => {
     ]);
 
     const reward = await awardXP(req.user.id, club._id, "JOIN_CLUB", club._id);
+    const clubGamification =
+      reward?.clubGamification || (await recalculateClubGamification(club._id));
 
     const updatedMembership = await Membership.findById(newMembership._id).populate(
       "user_id",
@@ -826,7 +919,8 @@ export const joinClub = async (req, res) => {
       success: true,
       message: `Successfully joined ${club.club_name}!`,
       data: updatedMembership,
-      reward
+      reward,
+      clubGamification
     });
   } catch (error) {
     console.error("Error joining club:", error);
@@ -884,11 +978,13 @@ export const leaveClub = async (req, res) => {
     ]);
 
     await syncUserGlobalXp(req.user.id);
+    const clubGamification = await recalculateClubGamification(club._id);
 
     res.status(200).json({
       success: true,
       message: `You have left ${club.club_name}`,
-      membershipId: membership._id
+      membershipId: membership._id,
+      clubGamification
     });
   } catch (error) {
     console.error("Error leaving club:", error);

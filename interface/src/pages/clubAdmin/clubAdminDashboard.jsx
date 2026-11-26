@@ -7,6 +7,7 @@ import { useAuth } from '../../context/AuthContext.jsx';
 import TopNavbar from '../../components/Dashboard/TopNavbar.jsx';
 import SideNavbar from '../../components/Dashboard/SideNavbar.jsx';
 import SmallFullCalendar from '../../components/Dashboard/SmallCalendar.jsx';
+import ClubTierBadge from '../../components/ClubTierBadge.jsx';
 
 const API_BASE_URL = 'http://localhost:4000';
 
@@ -143,9 +144,17 @@ const ClubAdminDashboard = () => {
                     <div className="bg-[#031428] p-5 md:p-6 flex-1 flex flex-col justify-between text-white space-y-4">
                       <div className="flex justify-between items-start gap-2">
                         <div>
-                          <h3 className="text-lg md:text-xl font-bold leading-tight">
-                            {adminClub.club_name}
-                          </h3>
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <h3 className="text-lg md:text-xl font-bold leading-tight">
+                              {adminClub.club_name}
+                            </h3>
+                            <ClubTierBadge
+                              clubTier={adminClub.clubTier}
+                              score={adminClub.gamificationScore}
+                              showScore={true}
+                              size="sm"
+                            />
+                          </div>
                           <p className="text-gray-300 text-xs md:text-sm mt-0.5 line-clamp-2">
                             {adminClub.description || 'No description provided.'}
                           </p>

@@ -1,6 +1,7 @@
 import User from "../models/User.js";
 import Membership from "../models/Membership.js";
 import XpLog from "../models/XpLog.js";
+import { recalculateClubGamification } from "./clubGamification.js";
 
 export const XP_RULES = {
   JOIN_CLUB: 20,
@@ -99,6 +100,7 @@ export const awardXP = async (userId, clubId, action, referenceId) => {
   await membership.save();
 
   const globalSync = await syncUserGlobalXp(userId);
+  const clubGamification = await recalculateClubGamification(clubId);
 
   return {
     pointsEarned: points,
@@ -111,6 +113,7 @@ export const awardXP = async (userId, clubId, action, referenceId) => {
     previousTier: globalSync?.previousGlobalTier ?? previousClubTier,
     clubId,
     action,
+    clubGamification,
   };
 };
 

@@ -6,7 +6,7 @@ import axios from 'axios';
 import TopNavbar from '../../components/Dashboard/TopNavbar.jsx';
 import SideNavbar from '../../components/Dashboard/SideNavbar.jsx';
 import SmallFullCalendar from '../../components/Dashboard/SmallCalendar.jsx';
-import MemberTierCard, { TierBadge } from '../../components/MemberTierCard.jsx';
+import MemberTierCard from '../../components/MemberTierCard.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 
 const API_BASE_URL = 'http://localhost:4000';
@@ -150,9 +150,6 @@ const ClubMemberDashboard = () => {
                                   strokeWidth={1.5}
                                 />
                               )}
-                              <div className="absolute top-3 right-3 bg-white/95 rounded-full shadow-xs">
-                                <TierBadge tier={m.tier} xp={m.xp} showXp={true} />
-                              </div>
                             </div>
                             <div className="bg-blue-600 p-4 flex justify-between items-center min-h-[5rem]">
                               <div className="pr-2 min-w-0">

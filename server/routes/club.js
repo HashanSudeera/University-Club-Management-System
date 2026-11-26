@@ -3,6 +3,7 @@ import express from "express";
 import {
   createClub,
   getAllClubs,
+  getClubLeaderboard,
   getClubById,
   updateClub,
   updateClubBanner,
@@ -27,6 +28,7 @@ import {
 const router = express.Router();
 
 router.get("/", getAllClubs);
+router.get("/leaderboard", getClubLeaderboard);
 router.post(
   "/",
   verifyToken,

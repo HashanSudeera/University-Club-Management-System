@@ -78,6 +78,27 @@ const ClubSchema = new mongoose.Schema(
     section_order: {
       type: [String],
       default: ["announcements", "events", "activities", "members"]
+    },
+    gamificationScore: {
+      type: Number,
+      default: 0
+    },
+    clubTier: {
+      type: String,
+      enum: ["Bronze Club", "Silver Club", "Gold Club", "Legend Club"],
+      default: "Bronze Club"
+    },
+    scoreBreakdown: {
+      memberPoints: { type: Number, default: 0 },
+      eventPoints: { type: Number, default: 0 },
+      activityPoints: { type: Number, default: 0 },
+      memberRankPoints: { type: Number, default: 0 },
+      memberCount: { type: Number, default: 0 },
+      eventCount: { type: Number, default: 0 },
+      activityCount: { type: Number, default: 0 },
+      bronzeMembers: { type: Number, default: 0 },
+      silverMembers: { type: Number, default: 0 },
+      goldMembers: { type: Number, default: 0 }
     }
   },
   {

@@ -1,11 +1,21 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { useNavigate, useParams, Link } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams, Link } from 'react-router-dom';
 import axios from 'axios';
 import toast, { Toaster } from 'react-hot-toast';
-import { X, Image as ImageIcon, ExternalLink } from 'lucide-react';
+import {
+  X,
+  Image as ImageIcon,
+  ExternalLink,
+  RefreshCw,
+  Award,
+  BarChart3,
+  Shield,
+} from 'lucide-react';
 import TopNav from '../components/Dashboard/TopNavbar';
 import SideBar from '../components/Dashboard/ClubmanageSide';
 import ImageUploadModal from '../components/ImageUploadModal';
+import ClubGamificationCard from '../components/ClubGamificationCard';
+import ClubTierBadge from '../components/ClubTierBadge';
 import { useAuth } from '../context/AuthContext';
 
 const API_BASE_URL = 'http://localhost:4000';
@@ -39,14 +49,18 @@ const getImagePosition = (path) => {
 
 export default function ClubManage() {
   const { id } = useParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const { auth } = useAuth();
+
+  const activeTab = searchParams.get('tab') === 'statistics' ? 'statistics' : 'profile';
 
   const token = auth?.accessToken || localStorage.getItem('token');
   const adminUserId = auth?.user?.user_id;
 
   const [club, setClub] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [refreshingStats, setRefreshingStats] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -61,12 +75,25 @@ export default function ClubManage() {
 
   const [imageModalMode, setImageModalMode] = useState(null); // null | 'logo' | 'banner'
 
-  useEffect(() => {
-    const fetchClubDetails = async () => {
-      try {
-        setLoading(true);
-        setError('');
+  const applyClubPayload = (fetchedClub) => {
+    const initial = {
+      club_name: fetchedClub.club_name || '',
+      category: fetchedClub.category || '',
+      description: fetchedClub.description || '',
+      logo_path: fetchedClub.logo_path || '',
+      banner_path: fetchedClub.banner_path || '',
+    };
 
+    setClub(fetchedClub);
+    setSavedData(initial);
+    setFormData(initial);
+  };
+
+  useEffect(() => {
+    let ignore = false;
+
+    const loadClubDetails = async () => {
+      try {
         let fetchedClub = null;
         if (id) {
           const res = await axios.get(`${API_BASE_URL}/api/clubs/${id}`, {
@@ -79,39 +106,64 @@ export default function ClubManage() {
           });
           fetchedClub = res.data?.data;
         } else {
-          setError('No club identifier found for your account.');
-          setLoading(false);
+          if (!ignore) {
+            setError('No club identifier found for your account.');
+            setLoading(false);
+          }
           return;
         }
+
+        if (ignore) return;
 
         if (!fetchedClub) {
           setError('Club not found.');
-          setLoading(false);
           return;
         }
 
-        const initial = {
-          club_name: fetchedClub.club_name || '',
-          category: fetchedClub.category || '',
-          description: fetchedClub.description || '',
-          logo_path: fetchedClub.logo_path || '',
-          banner_path: fetchedClub.banner_path || '',
-        };
-
-        setClub(fetchedClub);
-        setSavedData(initial);
-        setFormData(initial);
+        applyClubPayload(fetchedClub);
       } catch (err) {
+        if (ignore) return;
         const msg = err.response?.data?.message || 'Failed to load club details.';
         setError(msg);
         toast.error(msg);
       } finally {
-        setLoading(false);
+        if (!ignore) {
+          setLoading(false);
+        }
       }
     };
 
-    fetchClubDetails();
+    loadClubDetails();
+    return () => {
+      ignore = true;
+    };
   }, [id, adminUserId, token]);
+
+  const handleRefreshStats = async () => {
+    try {
+      setRefreshingStats(true);
+      let fetchedClub = null;
+      if (id) {
+        const res = await axios.get(`${API_BASE_URL}/api/clubs/${id}`, {
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+        });
+        fetchedClub = res.data?.data || res.data;
+      } else if (adminUserId) {
+        const res = await axios.get(`${API_BASE_URL}/api/clubadmin/${adminUserId}`, {
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+        });
+        fetchedClub = res.data?.data;
+      }
+      if (fetchedClub) {
+        applyClubPayload(fetchedClub);
+        toast.success('Club statistics refreshed!');
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to refresh statistics.');
+    } finally {
+      setRefreshingStats(false);
+    }
+  };
 
   const hasChanges = useMemo(
     () =>
@@ -234,7 +286,9 @@ export default function ClubManage() {
                 </button>
 
                 <div className="flex flex-wrap items-center gap-3 mb-2 pr-10">
-                  <h2 className="text-h3 font-bold">Club Profile</h2>
+                  <h2 className="text-h3 font-bold">
+                    {activeTab === 'statistics' ? 'Club Statistics' : 'Club Profile'}
+                  </h2>
                   {club.club_id && (
                     <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-900">
                       {club.club_id}
@@ -249,11 +303,115 @@ export default function ClubManage() {
                   </Link>
                 </div>
 
-                <p className="text-regular-body text-grey-300 max-w-2xl mb-10">
-                  Personalize your club&apos;s public profile to stand out to the university community. Update your name, category, logo, cover image, and bio.
-                </p>
+                {activeTab === 'statistics' ? (
+                  <div className="space-y-6 pb-8">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <p className="text-regular-body text-grey-300 max-w-2xl">
+                        Track your club&apos;s gamification rank, live score breakdown, and tier progression across members, events, activities, and regular member rank bonuses.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={handleRefreshStats}
+                        disabled={refreshingStats}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white border border-blue-200 hover:bg-blue-50 text-xs font-semibold text-blue-900 transition-colors cursor-pointer disabled:opacity-50"
+                      >
+                        <RefreshCw size={13} className={refreshingStats ? 'animate-spin' : ''} />
+                        {refreshingStats ? 'Refreshing...' : 'Refresh Stats'}
+                      </button>
+                    </div>
 
-                {/* Form Fields */}
+                    <ClubGamificationCard
+                      gamificationScore={club.gamificationScore ?? 0}
+                      clubTier={club.clubTier}
+                      scoreBreakdown={club.scoreBreakdown || {}}
+                      clubName={club.club_name}
+                    />
+
+                    {/* Scoring Rules & Tier Roadmap */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                      <div className="bg-white rounded-2xl border border-blue-100 p-5 space-y-3 shadow-xs">
+                        <div className="flex items-center gap-2">
+                          <Award size={18} className="text-blue-600" />
+                          <h3 className="text-base font-bold text-[#0b1b32]">
+                            Club Scoring Rules
+                          </h3>
+                        </div>
+                        <ul className="space-y-2 text-xs text-gray-600">
+                          <li className="flex items-center justify-between py-1.5 border-b border-gray-100">
+                            <span>Enrolled Member</span>
+                            <span className="font-bold text-[#0b1b32]">+10 pts / member</span>
+                          </li>
+                          <li className="flex items-center justify-between py-1.5 border-b border-gray-100">
+                            <span>Event Hosted</span>
+                            <span className="font-bold text-[#0b1b32]">+50 pts / event</span>
+                          </li>
+                          <li className="flex items-center justify-between py-1.5 border-b border-gray-100">
+                            <span>Activity Post / Announcement</span>
+                            <span className="font-bold text-[#0b1b32]">+15 pts / item</span>
+                          </li>
+                          <li className="flex items-center justify-between py-1.5">
+                            <span>Regular Member Rank Bonus (Owner excluded)</span>
+                            <span className="font-bold text-[#0b1b32]">
+                              +5 Bronze • +20 Silver • +50 Gold
+                            </span>
+                          </li>
+                        </ul>
+                      </div>
+
+                      <div className="bg-white rounded-2xl border border-blue-100 p-5 space-y-3 shadow-xs">
+                        <div className="flex items-center justify-between">
+                          <h3 className="text-base font-bold text-[#0b1b32]">
+                            Club Tier Milestones
+                          </h3>
+                          <Link
+                            to="/ranking"
+                            className="text-xs font-semibold text-blue-600 hover:underline"
+                          >
+                            Club Leaderboard →
+                          </Link>
+                        </div>
+                        <div className="space-y-2 text-xs">
+                          {[
+                            { name: 'Bronze Club', range: '0 – 299 pts' },
+                            { name: 'Silver Club', range: '300 – 799 pts' },
+                            { name: 'Gold Club', range: '800 – 1,499 pts' },
+                            { name: 'Legend Club', range: '1,500+ pts' },
+                          ].map((tierRow) => {
+                            const isCurrent = club.clubTier === tierRow.name;
+                            return (
+                              <div
+                                key={tierRow.name}
+                                className={`flex items-center justify-between px-3 py-2 rounded-xl border ${
+                                  isCurrent
+                                    ? 'bg-blue-50 border-blue-300'
+                                    : 'bg-[#f8fafc] border-gray-100'
+                                }`}
+                              >
+                                <ClubTierBadge clubTier={tierRow.name} size="sm" />
+                                <div className="flex items-center gap-2">
+                                  <span className="font-semibold text-gray-600">
+                                    {tierRow.range}
+                                  </span>
+                                  {isCurrent && (
+                                    <span className="text-[10px] font-bold text-blue-700 bg-blue-100 px-2 py-0.5 rounded-full">
+                                      Current
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <p className="text-regular-body text-grey-300 max-w-2xl mb-10">
+                      Personalize your club&apos;s public profile to stand out to the university community. Update your name, category, logo, cover image, and bio.
+                    </p>
+
+                    {/* Form Fields */}
                 <div className="space-y-8">
                   {/* Club Name & Category */}
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-2xl">
@@ -437,6 +595,8 @@ export default function ClubManage() {
                     </button>
                   </div>
                 </div>
+                  </>
+                )}
               </div>
             )}
           </main>

@@ -383,6 +383,17 @@ export default function ClubMemberManage() {
                             `${userObj.firstName || ''} ${userObj.lastName || ''}`.trim() ||
                             'Club Member';
                           const selfMember = isSelf(member);
+                          const creatorId =
+                            typeof club?.createdBy === 'object'
+                              ? club.createdBy?._id
+                              : club?.createdBy;
+                          const isOwnerOrAdminRow =
+                            (creatorId &&
+                              (userObj._id || member.user_id) &&
+                              String(userObj._id || member.user_id) === String(creatorId)) ||
+                            (club?.clubadmin_id &&
+                              userObj.user_id &&
+                              userObj.user_id === club.clubadmin_id);
 
                           return (
                             <tr
@@ -411,12 +422,18 @@ export default function ClubMemberManage() {
                                           (You)
                                         </span>
                                       )}
-                                      <TierBadge
-                                        tier={userObj.tier || member.tier}
-                                        xp={userObj.xp ?? member.xp}
-                                        showXp={true}
-                                        scope="global"
-                                      />
+                                      {isOwnerOrAdminRow ? (
+                                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
+                                          Club Admin
+                                        </span>
+                                      ) : (
+                                        <TierBadge
+                                          tier={userObj.tier || member.tier}
+                                          xp={userObj.xp ?? member.xp}
+                                          showXp={true}
+                                          scope="global"
+                                        />
+                                      )}
                                     </div>
                                     <div className="text-caption text-grey-300">
                                       {userObj.email || userObj.user_id || ''}

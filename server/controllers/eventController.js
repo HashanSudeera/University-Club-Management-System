@@ -1,6 +1,7 @@
 import Event from "../models/Event.js";
 import Club from "../models/ClubPage.js";
 import { awardXP } from "../utils/gamification.js";
+import { recalculateClubGamification } from "../utils/clubGamification.js";
 import {
   findEventByIdentifier,
   performEventRegistration,
@@ -25,6 +26,18 @@ export const createEvent = async (req, res) => {
     });
 
     const savedEvent = await newEvent.save();
+
+    if (savedEvent.club_id) {
+      const club = await Club.findOneAndUpdate(
+        { club_id: savedEvent.club_id },
+        { $addToSet: { event: savedEvent._id } },
+        { new: true }
+      );
+      if (club) {
+        await recalculateClubGamification(club._id);
+      }
+    }
+
     res.status(201).json({ success: true, data: savedEvent });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
