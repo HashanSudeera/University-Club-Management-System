@@ -3,6 +3,7 @@ import ClubPost from "../models/ClubPost.js";
 import Membership from "../models/Membership.js";
 import User from "../models/User.js";
 import getNextSequence from "../utils/generateId.js";
+import { awardXP } from "../utils/gamification.js";
 import mongoose from "mongoose";
 
 // Resolve club by MongoDB _id or custom club_id (e.g., "CLB-0001")
@@ -208,7 +209,13 @@ export const getClubById = async (req, res) => {
       })
       .populate("event")
       .populate("announcement")
-      .populate("club_post");
+      .populate({
+        path: "club_post",
+        populate: [
+          { path: "comments.user_id", select: "user_id firstName lastName" },
+          { path: "reactions.user_id", select: "user_id firstName lastName" }
+        ]
+      });
 
     if (!club) {
       return res.status(404).json({ message: "Club not found" });
@@ -235,7 +242,7 @@ export const uploadClubPost = async (req, res) => {
   try {
     const body = req.body || {};
     const clubIdentifier = req.params.id || req.params.clubId || body.club_id;
-    const { post_title, description, post_image, publish_date } = body;
+    const { post_title, description, post_image, publish_date, commentsEnabled } = body;
     const imagePath = req.file ? req.file.path : post_image;
 
     // 1. Validate required fields
@@ -277,6 +284,7 @@ export const uploadClubPost = async (req, res) => {
       post_title: post_title.trim(),
       description,
       post_image: imagePath,
+      commentsEnabled: commentsEnabled !== undefined ? Boolean(commentsEnabled) : true,
       ...(publish_date && { publish_date })
     });
 
@@ -336,7 +344,7 @@ export const updateClubPost = async (req, res) => {
     }
 
     const body = req.body || {};
-    const { post_title, description, post_image, publish_date } = body;
+    const { post_title, description, post_image, publish_date, commentsEnabled } = body;
 
     if (post_title !== undefined) {
       if (!post_title.trim()) {
@@ -362,7 +370,15 @@ export const updateClubPost = async (req, res) => {
       post.publish_date = publish_date;
     }
 
+    if (commentsEnabled !== undefined) {
+      post.commentsEnabled = Boolean(commentsEnabled);
+    }
+
     const updatedPost = await post.save();
+    await updatedPost.populate([
+      { path: "comments.user_id", select: "user_id firstName lastName" },
+      { path: "reactions.user_id", select: "user_id firstName lastName" }
+    ]);
 
     res.status(200).json({
       success: true,
@@ -762,7 +778,9 @@ export const joinClub = async (req, res) => {
       )
     ]);
 
-    await newMembership.populate(
+    const reward = await awardXP(req.user.id, club._id, "JOIN_CLUB", club._id);
+
+    const updatedMembership = await Membership.findById(newMembership._id).populate(
       "user_id",
       "user_id firstName lastName email academicYear createdAt"
     );
@@ -770,7 +788,8 @@ export const joinClub = async (req, res) => {
     res.status(201).json({
       success: true,
       message: `Successfully joined ${club.club_name}!`,
-      data: newMembership
+      data: updatedMembership,
+      reward
     });
   } catch (error) {
     console.error("Error joining club:", error);
@@ -839,6 +858,197 @@ export const leaveClub = async (req, res) => {
       message: "Server error",
       error: error.message
     });
+  }
+};
+
+
+const VALID_REACTIONS = ["like", "love", "celebrate", "funny", "sad"];
+
+const isClubMemberOrAdmin = async (club, userId) => {
+  if (!club || !userId) return false;
+  if (await isClubOwnerOrAdmin(club, userId)) return true;
+  const exists = await Membership.exists({ user_id: userId, club_id: club._id });
+  return Boolean(exists);
+};
+
+const populatePostEngagement = (post) =>
+  post.populate([
+    { path: "comments.user_id", select: "user_id firstName lastName" },
+    { path: "reactions.user_id", select: "user_id firstName lastName" }
+  ]);
+
+
+/** POST: http://localhost:4000/api/clubs/CLB-0001/posts/PST-0001/react
+ * @headers: { "Authorization": "Bearer <memberAccessToken>" }
+ * @param: { "type": "like" } // "like" | "love" | "celebrate" | "funny" | "sad"
+*/
+export const reactToClubPost = async (req, res) => {
+  try {
+    const club = await findClubByIdentifier(req.params.id);
+    if (!club) {
+      return res.status(404).json({ success: false, message: "Club not found" });
+    }
+
+    if (!(await isClubMemberOrAdmin(club, req.user?.id))) {
+      return res.status(403).json({
+        success: false,
+        message: "Join the club to react to posts"
+      });
+    }
+
+    const post = await findPostInClub(club, req.params.postId);
+    if (!post) {
+      return res.status(404).json({
+        success: false,
+        message: "Club post not found for this club"
+      });
+    }
+
+    const reactionType = req.body?.type || "like";
+    if (!VALID_REACTIONS.includes(reactionType)) {
+      return res.status(400).json({
+        success: false,
+        message: `Invalid reaction type. Allowed: ${VALID_REACTIONS.join(", ")}`
+      });
+    }
+
+    const existingIdx = post.reactions.findIndex(
+      (r) => String(r.user_id) === String(req.user.id)
+    );
+
+    let actionLabel = "added";
+    if (existingIdx !== -1) {
+      if (post.reactions[existingIdx].type === reactionType) {
+        post.reactions.splice(existingIdx, 1);
+        actionLabel = "removed";
+      } else {
+        post.reactions[existingIdx].type = reactionType;
+        actionLabel = "updated";
+      }
+    } else {
+      post.reactions.push({ user_id: req.user.id, type: reactionType });
+    }
+
+    await post.save();
+    await populatePostEngagement(post);
+
+    res.status(200).json({
+      success: true,
+      message: `Reaction ${actionLabel}`,
+      data: post
+    });
+  } catch (error) {
+    console.error("Error reacting to club post:", error);
+    res.status(500).json({ success: false, message: "Server error", error: error.message });
+  }
+};
+
+
+/** POST: http://localhost:4000/api/clubs/CLB-0001/posts/PST-0001/comments
+ * @headers: { "Authorization": "Bearer <memberAccessToken>" }
+ * @param: { "text": "Great workshop!" }
+*/
+export const commentOnClubPost = async (req, res) => {
+  try {
+    const club = await findClubByIdentifier(req.params.id);
+    if (!club) {
+      return res.status(404).json({ success: false, message: "Club not found" });
+    }
+
+    if (!(await isClubMemberOrAdmin(club, req.user?.id))) {
+      return res.status(403).json({
+        success: false,
+        message: "Join the club to comment on posts"
+      });
+    }
+
+    const post = await findPostInClub(club, req.params.postId);
+    if (!post) {
+      return res.status(404).json({
+        success: false,
+        message: "Club post not found for this club"
+      });
+    }
+
+    if (post.commentsEnabled === false) {
+      return res.status(403).json({
+        success: false,
+        message: "Comments are turned off for this post"
+      });
+    }
+
+    const text = req.body?.text;
+    if (!text || !String(text).trim()) {
+      return res.status(400).json({
+        success: false,
+        message: "Comment text is required"
+      });
+    }
+
+    post.comments.push({
+      user_id: req.user.id,
+      text: String(text).trim()
+    });
+
+    await post.save();
+    await populatePostEngagement(post);
+
+    res.status(201).json({
+      success: true,
+      message: "Comment added successfully",
+      data: post
+    });
+  } catch (error) {
+    console.error("Error commenting on club post:", error);
+    res.status(500).json({ success: false, message: "Server error", error: error.message });
+  }
+};
+
+
+/** DELETE: http://localhost:4000/api/clubs/CLB-0001/posts/PST-0001/comments/:commentId
+ * @headers: { "Authorization": "Bearer <memberOrAdminAccessToken>" }
+*/
+export const deleteClubPostComment = async (req, res) => {
+  try {
+    const club = await findClubByIdentifier(req.params.id);
+    if (!club) {
+      return res.status(404).json({ success: false, message: "Club not found" });
+    }
+
+    const post = await findPostInClub(club, req.params.postId);
+    if (!post) {
+      return res.status(404).json({
+        success: false,
+        message: "Club post not found for this club"
+      });
+    }
+
+    const comment = post.comments.id(req.params.commentId);
+    if (!comment) {
+      return res.status(404).json({ success: false, message: "Comment not found" });
+    }
+
+    const isCommentOwner = String(comment.user_id) === String(req.user?.id);
+    const isAdmin = await isClubOwnerOrAdmin(club, req.user?.id);
+    if (!isCommentOwner && !isAdmin) {
+      return res.status(403).json({
+        success: false,
+        message: "You are not authorized to delete this comment"
+      });
+    }
+
+    comment.deleteOne();
+    await post.save();
+    await populatePostEngagement(post);
+
+    res.status(200).json({
+      success: true,
+      message: "Comment deleted successfully",
+      data: post
+    });
+  } catch (error) {
+    console.error("Error deleting comment:", error);
+    res.status(500).json({ success: false, message: "Server error", error: error.message });
   }
 };
 

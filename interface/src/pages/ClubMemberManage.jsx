@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import TopNav from '../components/Dashboard/TopNavbar';
 import SideBar from '../components/Dashboard/ClubmanageSide';
+import { TierBadge } from '../components/MemberTierCard';
 import { useAuth } from '../context/AuthContext';
 
 const API_BASE_URL = 'http://localhost:4000';
@@ -392,13 +393,14 @@ export default function ClubMemberManage() {
                                     {getInitials(userObj.firstName, userObj.lastName)}
                                   </div>
                                   <div>
-                                    <div className="font-bold text-blue-900 text-regular-body">
-                                      {fullName}{' '}
+                                    <div className="font-bold text-blue-900 text-regular-body flex items-center gap-2 flex-wrap">
+                                      <span>{fullName}</span>
                                       {selfMember && (
                                         <span className="text-xs font-normal text-blue-500">
                                           (You)
                                         </span>
                                       )}
+                                      <TierBadge tier={member.tier} xp={member.xp} showXp={true} />
                                     </div>
                                     <div className="text-caption text-grey-300">
                                       {userObj.email || userObj.user_id || ''}

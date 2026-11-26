@@ -1,6 +1,8 @@
 //models
 import User from "../models/User.js";
 import OTP from "../models/OTP.js";
+import XpLog from "../models/XpLog.js";
+import Membership from "../models/Membership.js";
 
 //authentication librarys
 import bcrypt from "bcrypt";
@@ -214,13 +216,60 @@ const logout = (req, res) => {
 
 const getProfile = async (req, res) => {
   try {
-    const user = await User.findById(req.user.id).select("-password");
+    const user = await User.findById(req.user.id).select("-password").populate("clubs");
     if (!user) {
       return res.status(404).json({ message: "User not found" });
     }
-    res.status(200).json(user);
+
+    const memberships = await Membership.find({ user_id: req.user.id })
+      .populate("club_id", "club_id club_name category description banner_path logo_path status")
+      .sort({ join_date: -1 });
+
+    res.status(200).json({ ...user.toObject(), memberships });
   } catch (error) {
     console.error("Error fetching profile:", error);
+    return res.status(500).json({ message: "Server error" });
+  }
+};
+
+const updateProfile = async (req, res) => {
+  try {
+    const { firstName, lastName, address, academicYear } = req.body || {};
+    const updates = {};
+    if (firstName !== undefined) updates.firstName = firstName;
+    if (lastName !== undefined) updates.lastName = lastName;
+    if (address !== undefined) updates.address = address;
+    if (academicYear !== undefined) updates.academicYear = academicYear;
+
+    const updated = await User.findByIdAndUpdate(
+      req.user.id,
+      { $set: updates },
+      { new: true, runValidators: true }
+    ).select("-password");
+
+    if (!updated) {
+      return res.status(404).json({ message: "User not found" });
+    }
+    return res.status(200).json({ message: "Profile updated successfully", user: updated });
+  } catch (error) {
+    console.error("Error updating profile:", error);
+    return res.status(500).json({ message: error.message || "Server error" });
+  }
+};
+
+const getXpHistory = async (req, res) => {
+  try {
+    const { clubId } = req.query;
+    const filter = { userId: req.user.id };
+    if (clubId) filter.clubId = clubId;
+
+    const logs = await XpLog.find(filter)
+      .populate("clubId", "club_id club_name")
+      .sort({ createdAt: -1 })
+      .limit(25);
+    return res.status(200).json({ success: true, data: logs });
+  } catch (error) {
+    console.error("Error fetching XP history:", error);
     return res.status(500).json({ message: "Server error" });
   }
 };
@@ -311,4 +360,4 @@ const resetPassword = async (req, res) => {
 
 
 
-export { register, login, refreshToken, logout, getProfile ,generate_OTP , verifyOTP , resetPassword};
+export { register, login, refreshToken, logout, getProfile, updateProfile, getXpHistory, generate_OTP, verifyOTP, resetPassword };

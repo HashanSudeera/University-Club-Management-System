@@ -14,16 +14,58 @@ import {
   ChevronDown,
   User,
   LogOut,
+  MessageSquare,
+  MessageSquareOff,
+  Send,
+  ThumbsUp,
+  Heart,
+  PartyPopper,
+  Laugh,
+  Frown,
 } from 'lucide-react';
 import TopNavbar from '../components/Dashboard/TopNavbar';
 import SideNavbar from '../components/Dashboard/SideNavbar';
 import ImageUploadModal from '../components/ImageUploadModal';
+import MemberTierCard, { TierBadge } from '../components/MemberTierCard';
 import { useAuth } from '../context/AuthContext';
 
 const API_BASE_URL = 'http://localhost:4000';
 
 // Roles allowed to see the Edit Mode switch
 const ADMIN_ROLES = ['ADMIN', 'Club Admin', 'PRESIDENT', 'OWNER'];
+
+const REACTION_OPTIONS = [
+  {
+    type: 'like',
+    Icon: ThumbsUp,
+    label: 'Like',
+    activeClass: 'bg-blue-50 border-blue-300 text-blue-600',
+  },
+  {
+    type: 'love',
+    Icon: Heart,
+    label: 'Love',
+    activeClass: 'bg-rose-50 border-rose-300 text-rose-600',
+  },
+  {
+    type: 'celebrate',
+    Icon: PartyPopper,
+    label: 'Celebrate',
+    activeClass: 'bg-amber-50 border-amber-300 text-amber-600',
+  },
+  {
+    type: 'funny',
+    Icon: Laugh,
+    label: 'Funny',
+    activeClass: 'bg-yellow-50 border-yellow-300 text-yellow-600',
+  },
+  {
+    type: 'sad',
+    Icon: Frown,
+    label: 'Sad',
+    activeClass: 'bg-indigo-50 border-indigo-300 text-indigo-600',
+  },
+];
 
 // Helper to handle full URLs, data URLs, and relative backend paths (e.g., "uploads/banner.jpg")
 const getImageUrl = (path, fallback = '') => {
@@ -87,12 +129,24 @@ function ClubPage() {
   const [postTitle, setPostTitle] = useState('');
   const [postText, setPostText] = useState('');
   const [postImage, setPostImage] = useState('');
+  const [commentsEnabled, setCommentsEnabled] = useState(true);
   const [imageModalTarget, setImageModalTarget] = useState(null); // null | 'create' | 'edit'
   const [isPublishing, setIsPublishing] = useState(false);
 
+  // Post Reactions & Comments states
+  const [commentInputs, setCommentInputs] = useState({});
+  const [expandedComments, setExpandedComments] = useState({});
+  const [submittingCommentId, setSubmittingCommentId] = useState(null);
+  const [reactingPostId, setReactingPostId] = useState(null);
+
   // Edit & Delete Post modal states
   const [editingPost, setEditingPost] = useState(null);
-  const [editForm, setEditForm] = useState({ post_title: '', description: '', post_image: '' });
+  const [editForm, setEditForm] = useState({
+    post_title: '',
+    description: '',
+    post_image: '',
+    commentsEnabled: true,
+  });
   const [isUpdatingPost, setIsUpdatingPost] = useState(false);
 
   const [deletingPost, setDeletingPost] = useState(null);
@@ -234,13 +288,25 @@ function ClubPage() {
       );
 
       const newMembership = res.data?.data;
+      const reward = res.data?.reward;
+
       if (newMembership) {
         setClub((prev) => ({
           ...prev,
           membership: [...(prev.membership || []), newMembership],
         }));
       }
-      toast.success(res.data?.message || `Joined ${club.club_name}!`);
+
+      if (reward && !reward.alreadyAwarded && !reward.skipped) {
+        toast.success(
+          `Joined ${club.club_name}! +${reward.pointsEarned} XP earned`
+        );
+        if (reward.leveledUp) {
+          toast.success(`Level Up! You reached ${reward.tier} Tier ★`);
+        }
+      } else {
+        toast.success(res.data?.message || `Joined ${club.club_name}!`);
+      }
     } catch (err) {
       console.error('Failed to join club:', err);
       toast.error(err.response?.data?.message || 'Failed to join club.');
@@ -319,6 +385,7 @@ function ClubPage() {
         {
           post_title: postTitle.trim(),
           description: postText.trim(),
+          commentsEnabled,
           ...(postImage.trim() && { post_image: postImage.trim() }),
         },
         { headers: { Authorization: `Bearer ${token}` } }
@@ -332,6 +399,7 @@ function ClubPage() {
       setPostTitle('');
       setPostText('');
       setPostImage('');
+      setCommentsEnabled(true);
       toast.success(res.data?.message || 'Club post uploaded successfully!');
     } catch (err) {
       console.error('Failed to publish post:', err);
@@ -348,6 +416,7 @@ function ClubPage() {
       post_title: post.post_title || '',
       description: post.description || post.content || post.caption || '',
       post_image: post.post_image || post.image_path || post.image || '',
+      commentsEnabled: post.commentsEnabled !== false,
     });
   };
 
@@ -374,6 +443,7 @@ function ClubPage() {
           post_title: editForm.post_title.trim(),
           description: editForm.description.trim(),
           post_image: editForm.post_image.trim(),
+          commentsEnabled: editForm.commentsEnabled,
         },
         { headers: { Authorization: `Bearer ${token}` } }
       );
@@ -422,6 +492,93 @@ function ClubPage() {
       toast.error(err.response?.data?.message || 'Failed to delete club post.');
     } finally {
       setIsDeletingPost(false);
+    }
+  };
+
+  const replacePostInState = (updatedPost) => {
+    if (!updatedPost?._id) return;
+    setClub((prev) => ({
+      ...prev,
+      club_post: (prev.club_post || []).map((p) =>
+        p._id === updatedPost._id ? updatedPost : p
+      ),
+    }));
+  };
+
+  // React to Club Post -> POST /api/clubs/:id/posts/:postId/react
+  const handleReactPost = async (postId, type) => {
+    if (!club || reactingPostId) return;
+    if (!token) {
+      toast.error('Please log in to react to posts.');
+      return;
+    }
+
+    try {
+      setReactingPostId(postId);
+      const res = await axios.post(
+        `${API_BASE_URL}/api/clubs/${club._id}/posts/${postId}/react`,
+        { type },
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      if (res.data?.data) {
+        replacePostInState(res.data.data);
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to update reaction.');
+    } finally {
+      setReactingPostId(null);
+    }
+  };
+
+  // Add Comment to Club Post -> POST /api/clubs/:id/posts/:postId/comments
+  const handleAddComment = async (e, postId) => {
+    e.preventDefault();
+    if (!club || submittingCommentId) return;
+
+    const text = (commentInputs[postId] || '').trim();
+    if (!text) {
+      toast.error('Please write a comment first.');
+      return;
+    }
+    if (!token) {
+      toast.error('Please log in to comment.');
+      return;
+    }
+
+    try {
+      setSubmittingCommentId(postId);
+      const res = await axios.post(
+        `${API_BASE_URL}/api/clubs/${club._id}/posts/${postId}/comments`,
+        { text },
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      if (res.data?.data) {
+        replacePostInState(res.data.data);
+      }
+      setCommentInputs((prev) => ({ ...prev, [postId]: '' }));
+      setExpandedComments((prev) => ({ ...prev, [postId]: true }));
+      toast.success('Comment posted');
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to add comment.');
+    } finally {
+      setSubmittingCommentId(null);
+    }
+  };
+
+  // Delete Comment -> DELETE /api/clubs/:id/posts/:postId/comments/:commentId
+  const handleDeleteComment = async (postId, commentId) => {
+    if (!club || !token) return;
+    try {
+      const res = await axios.delete(
+        `${API_BASE_URL}/api/clubs/${club._id}/posts/${postId}/comments/${commentId}`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      if (res.data?.data) {
+        replacePostInState(res.data.data);
+      }
+      toast.success('Comment removed');
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to delete comment.');
     }
   };
 
@@ -655,7 +812,6 @@ function ClubPage() {
                           aria-expanded={showMemberMenu}
                           className="bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-400/30 text-xs font-semibold px-4 py-2 rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer"
                         >
-                          <Check className="w-3.5 h-3.5" />
                           Joined
                           <ChevronDown
                             className={`w-3.5 h-3.5 transition-transform duration-150 ${
@@ -683,12 +839,12 @@ function ClubPage() {
                               role="menuitem"
                               onClick={() => {
                                 setShowMemberMenu(false);
-                                navigate('/userprofile');
+                                navigate(`/clubmemberprofile/${club._id}`);
                               }}
                               className="w-full flex items-center gap-2.5 px-4 py-2.5 text-xs font-semibold text-[#0b1b32] hover:bg-slate-50 transition-colors cursor-pointer text-left"
                             >
                               <User className="w-3.5 h-3.5 text-blue-600" />
-                              Member Profile
+                              Club Member Profile
                             </button>
 
                             <button
@@ -931,19 +1087,41 @@ function ClubPage() {
                       </div>
                     )}
 
-                    <div className="flex items-center justify-between pt-2.5 border-t border-gray-200/70">
-                      <button
-                        type="button"
-                        onClick={() => setImageModalTarget('create')}
-                        className={`text-xs flex items-center gap-1.5 cursor-pointer px-2.5 py-1 rounded-md transition-colors ${
-                          postImage
-                            ? 'bg-blue-50 text-blue-700 font-semibold'
-                            : 'text-gray-500 hover:text-[#0b1b32]'
-                        }`}
-                      >
-                        <ImageIcon className="w-3.5 h-3.5" />
-                        {postImage ? 'Change Image' : 'Add Image'}
-                      </button>
+                    <div className="flex flex-wrap items-center justify-between gap-3 pt-2.5 border-t border-gray-200/70">
+                      <div className="flex flex-wrap items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={() => setImageModalTarget('create')}
+                          className={`text-xs flex items-center gap-1.5 cursor-pointer px-2.5 py-1 rounded-md transition-colors ${
+                            postImage
+                              ? 'bg-blue-50 text-blue-700 font-semibold'
+                              : 'text-gray-500 hover:text-[#0b1b32]'
+                          }`}
+                        >
+                          <ImageIcon className="w-3.5 h-3.5" />
+                          {postImage ? 'Change Image' : 'Add Image'}
+                        </button>
+
+                        {/* Toggle Comments On/Off for this post */}
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={commentsEnabled}
+                          onClick={() => setCommentsEnabled((prev) => !prev)}
+                          className={`text-xs flex items-center gap-1.5 cursor-pointer px-2.5 py-1 rounded-md border transition-colors ${
+                            commentsEnabled
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200 font-semibold'
+                              : 'bg-slate-100 text-gray-500 border-gray-200 font-medium'
+                          }`}
+                        >
+                          {commentsEnabled ? (
+                            <MessageSquare className="w-3.5 h-3.5" />
+                          ) : (
+                            <MessageSquareOff className="w-3.5 h-3.5" />
+                          )}
+                          Comments: {commentsEnabled ? 'On' : 'Off'}
+                        </button>
+                      </div>
 
                       <button
                         type="submit"
@@ -1036,6 +1214,187 @@ function ClubPage() {
                               className="w-full h-auto max-h-[520px] object-cover rounded-xl border border-gray-100"
                             />
                           )}
+
+                          {/* Reactions & Comments Bar */}
+                          {(() => {
+                            const reactions = post.reactions || [];
+                            const comments = post.comments || [];
+                            const currentUserId =
+                              currentUser?._id || currentUser?.id || currentUser?.userId;
+                            const myReaction = reactions.find((r) => {
+                              const uid = typeof r.user_id === 'object' ? r.user_id?._id : r.user_id;
+                              return uid && currentUserId && String(uid) === String(currentUserId);
+                            });
+                            const isCommentsOpen =
+                              expandedComments[post._id] ?? comments.length > 0;
+                            const canInteract = isMember || isClubAdmin;
+                            const postAllowsComments = post.commentsEnabled !== false;
+
+                            return (
+                              <div className="mt-3 pt-3 border-t border-gray-100 space-y-3">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  {/* Reaction Buttons */}
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    {REACTION_OPTIONS.map((opt) => {
+                                      const { Icon: ReactionIcon } = opt;
+                                      const count = reactions.filter(
+                                        (r) => r.type === opt.type
+                                      ).length;
+                                      const isSelected = myReaction?.type === opt.type;
+
+                                      return (
+                                        <button
+                                          key={opt.type}
+                                          type="button"
+                                          disabled={!canInteract || reactingPostId === post._id}
+                                          onClick={() => handleReactPost(post._id, opt.type)}
+                                          title={opt.label}
+                                          aria-label={opt.label}
+                                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors ${
+                                            isSelected
+                                              ? opt.activeClass
+                                              : 'bg-[#f8fafc] border-gray-200 text-gray-600 hover:bg-slate-100'
+                                          } ${
+                                            canInteract
+                                              ? 'cursor-pointer'
+                                              : 'opacity-60 cursor-not-allowed'
+                                          }`}
+                                        >
+                                          <ReactionIcon className="w-3.5 h-3.5" />
+                                          {count > 0 && <span>{count}</span>}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+
+                                  {/* Comment Toggle / Status Pill */}
+                                  {postAllowsComments ? (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setExpandedComments((prev) => ({
+                                          ...prev,
+                                          [post._id]: !isCommentsOpen,
+                                        }))
+                                      }
+                                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-gray-500 hover:text-[#0b1b32] cursor-pointer"
+                                    >
+                                      <MessageSquare className="w-3.5 h-3.5" />
+                                      {comments.length}{' '}
+                                      {comments.length === 1 ? 'Comment' : 'Comments'}
+                                    </button>
+                                  ) : (
+                                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-gray-400">
+                                      <MessageSquareOff className="w-3.5 h-3.5" />
+                                      Comments Off
+                                    </span>
+                                  )}
+                                </div>
+
+                                {/* Comments Section */}
+                                {!postAllowsComments ? (
+                                  <p className="text-[11px] text-gray-400 italic">
+                                    Comments are turned off for this post.
+                                  </p>
+                                ) : (
+                                  isCommentsOpen && (
+                                    <div className="space-y-2.5 bg-[#f8fafc] rounded-xl p-3 border border-gray-100">
+                                      {comments.length === 0 ? (
+                                        <p className="text-[11px] text-gray-400">
+                                          No comments yet. Be the first to comment!
+                                        </p>
+                                      ) : (
+                                        <div className="space-y-2">
+                                          {comments.map((c) => {
+                                            const cUser =
+                                              typeof c.user_id === 'object' ? c.user_id : null;
+                                            const cUserId = cUser?._id || c.user_id;
+                                            const cName = cUser?.firstName
+                                              ? `${cUser.firstName} ${cUser.lastName || ''}`.trim()
+                                              : 'Club Member';
+                                            const canDeleteComment =
+                                              isClubAdmin ||
+                                              (cUserId &&
+                                                currentUserId &&
+                                                String(cUserId) === String(currentUserId));
+
+                                            return (
+                                              <div
+                                                key={c._id}
+                                                className="flex items-start justify-between gap-2 bg-white rounded-lg p-2.5 border border-gray-100"
+                                              >
+                                                <div className="flex items-start gap-2 min-w-0">
+                                                  <div className="w-6 h-6 rounded-full bg-blue-100 text-blue-700 font-bold text-[10px] flex items-center justify-center shrink-0 mt-0.5">
+                                                    {getInitials(cName)}
+                                                  </div>
+                                                  <div className="min-w-0">
+                                                    <div className="flex items-center gap-2">
+                                                      <span className="text-xs font-bold text-[#0b1b32]">
+                                                        {cName}
+                                                      </span>
+                                                      <span className="text-[10px] text-gray-400">
+                                                        {c.createdAt
+                                                          ? new Date(c.createdAt).toLocaleDateString()
+                                                          : ''}
+                                                      </span>
+                                                    </div>
+                                                    <p className="text-xs text-gray-600 break-words">
+                                                      {c.text}
+                                                    </p>
+                                                  </div>
+                                                </div>
+
+                                                {canDeleteComment && (
+                                                  <button
+                                                    type="button"
+                                                    onClick={() =>
+                                                      handleDeleteComment(post._id, c._id)
+                                                    }
+                                                    title="Delete comment"
+                                                    className="text-gray-400 hover:text-red-600 p-1 cursor-pointer shrink-0"
+                                                  >
+                                                    <Trash2 className="w-3 h-3" />
+                                                  </button>
+                                                )}
+                                              </div>
+                                            );
+                                          })}
+                                        </div>
+                                      )}
+
+                                      {canInteract && (
+                                        <form
+                                          onSubmit={(e) => handleAddComment(e, post._id)}
+                                          className="flex items-center gap-2 pt-1"
+                                        >
+                                          <input
+                                            type="text"
+                                            value={commentInputs[post._id] || ''}
+                                            onChange={(e) =>
+                                              setCommentInputs((prev) => ({
+                                                ...prev,
+                                                [post._id]: e.target.value,
+                                              }))
+                                            }
+                                            placeholder="Write a comment..."
+                                            className="flex-1 bg-white border border-gray-200 rounded-lg px-3 py-1.5 text-xs text-[#0b1b32] placeholder-gray-400 focus:outline-none focus:border-[#0b1b32]"
+                                          />
+                                          <button
+                                            type="submit"
+                                            disabled={submittingCommentId === post._id}
+                                            className="bg-[#0b1b32] hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-semibold px-3 py-1.5 rounded-lg inline-flex items-center gap-1 cursor-pointer"
+                                          >
+                                            <Send className="w-3 h-3" />
+                                            Post
+                                          </button>
+                                        </form>
+                                      )}
+                                    </div>
+                                  )
+                                )}
+                              </div>
+                            );
+                          })()}
                         </div>
                       );
                     })}
@@ -1061,6 +1420,17 @@ function ClubPage() {
 
                 <hr className="border-gray-100 mb-3" />
 
+                {/* Per-Club Member XP & Tier Progress Card */}
+                {isMember && myMembership && (
+                  <div className="mb-4">
+                    <MemberTierCard
+                      xp={myMembership.xp ?? 0}
+                      tier={myMembership.tier}
+                      userName={`${club.club_name} • ${myMembership.club_role || 'Member'}`}
+                    />
+                  </div>
+                )}
+
                 {members.length === 0 ? (
                   <div className="bg-[#f4f6f9] rounded-xl p-8 text-center border border-dashed border-gray-300">
                     <p className="text-gray-400 text-xs">No members enrolled yet.</p>
@@ -1082,7 +1452,10 @@ function ClubPage() {
                               {getInitials(memberName)}
                             </div>
                             <div className="min-w-0">
-                              <p className="text-sm font-bold text-[#0b1b32] truncate">{memberName}</p>
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <p className="text-sm font-bold text-[#0b1b32] truncate">{memberName}</p>
+                                <TierBadge tier={member.tier} xp={member.xp} />
+                              </div>
                               {memberEmail && (
                                 <p className="text-xs text-gray-400 truncate">{memberEmail}</p>
                               )}
@@ -1263,6 +1636,36 @@ function ClubPage() {
                         No image attached
                       </div>
                     )}
+                  </div>
+
+                  {/* Allow / Disable Comments Toggle in Edit Modal */}
+                  <div className="flex items-center justify-between pt-1">
+                    <span className="text-xs font-semibold text-gray-600">
+                      Allow member comments
+                    </span>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={editForm.commentsEnabled}
+                      onClick={() =>
+                        setEditForm((prev) => ({
+                          ...prev,
+                          commentsEnabled: !prev.commentsEnabled,
+                        }))
+                      }
+                      className={`text-xs flex items-center gap-1.5 cursor-pointer px-3 py-1 rounded-lg border transition-colors ${
+                        editForm.commentsEnabled
+                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200 font-semibold'
+                          : 'bg-slate-100 text-gray-500 border-gray-200 font-medium'
+                      }`}
+                    >
+                      {editForm.commentsEnabled ? (
+                        <MessageSquare className="w-3.5 h-3.5" />
+                      ) : (
+                        <MessageSquareOff className="w-3.5 h-3.5" />
+                      )}
+                      {editForm.commentsEnabled ? 'Comments On' : 'Comments Off'}
+                    </button>
                   </div>
                 </div>
 

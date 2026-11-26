@@ -15,6 +15,7 @@ import ClubPage from "./pages/ClubPage";
 import Announcement from "./pages/Announcement";
 import AboutUs from "./pages/AboutUs";
 import UserProfile from "./pages/UserProfile";
+import ClubMemberProfile from "./pages/ClubMemberProfile";
 import EventCalendar from "./pages/EventCalendar";
 import CreateEvent from "./pages/CreateEvent";
 import ClubRegister from "./pages/ClubRegister";
@@ -77,6 +78,22 @@ function App() {
                 <UserProfile />
               </PrivateRoute>
               }
+          />
+          <Route
+            path="/clubmemberprofile"
+            element={
+              <PrivateRoute>
+                <ClubMemberProfile />
+              </PrivateRoute>
+            }
+          />
+          <Route
+            path="/clubmemberprofile/:clubId"
+            element={
+              <PrivateRoute>
+                <ClubMemberProfile />
+              </PrivateRoute>
+            }
           />
 
           <Route

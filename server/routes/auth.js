@@ -7,6 +7,8 @@ import {
   refreshToken,
   register,
   getProfile,
+  updateProfile,
+  getXpHistory,
   generate_OTP,
   verifyOTP,
   resetPassword,
@@ -21,6 +23,8 @@ router.post("/login", login);
 router.post("/logout", logout);
 router.get("/refresh", refreshToken);
 router.get("/me", verifyToken, getProfile);
+router.put("/me", verifyToken, updateProfile);
+router.get("/xp-history", verifyToken, getXpHistory);
 
 //email verifications
 router.post("/generateOTP",generate_OTP);

@@ -24,7 +24,13 @@ export const getAdminClub = async (req, res) => {
       })
       .populate('event')
       .populate('announcement')
-      .populate('club_post');
+      .populate({
+        path: 'club_post',
+        populate: [
+          { path: 'comments.user_id', select: 'user_id firstName lastName' },
+          { path: 'reactions.user_id', select: 'user_id firstName lastName' }
+        ]
+      });
 
     // If no club is found, or it exists but is still 'pending'
     if (!club) {

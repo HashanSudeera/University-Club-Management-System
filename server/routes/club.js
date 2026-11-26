@@ -10,6 +10,9 @@ import {
   uploadClubPost,
   updateClubPost,
   deleteClubPost,
+  reactToClubPost,
+  commentOnClubPost,
+  deleteClubPostComment,
   updateClubMemberRole,
   removeClubMember,
   joinClub,
@@ -82,6 +85,13 @@ router.delete(
   verifyToken,
   verifyRole("Club Admin"),
   deleteClubPost
+);
+router.post("/:id/posts/:postId/react", verifyToken, reactToClubPost);
+router.post("/:id/posts/:postId/comments", verifyToken, commentOnClubPost);
+router.delete(
+  "/:id/posts/:postId/comments/:commentId",
+  verifyToken,
+  deleteClubPostComment
 );
 
 export default router;
