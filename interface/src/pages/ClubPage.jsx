@@ -1,8 +1,20 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { useParams, useNavigate, Link } from 'react-router-dom';
 import axios from 'axios';
 import toast, { Toaster } from 'react-hot-toast';
-import { Pencil, Trash2, Image as ImageIcon, X, Eye, Edit3 } from 'lucide-react';
+import {
+  Pencil,
+  Trash2,
+  Image as ImageIcon,
+  X,
+  Eye,
+  Edit3,
+  UserPlus,
+  Check,
+  ChevronDown,
+  User,
+  LogOut,
+} from 'lucide-react';
 import TopNavbar from '../components/Dashboard/TopNavbar';
 import SideNavbar from '../components/Dashboard/SideNavbar';
 import ImageUploadModal from '../components/ImageUploadModal';
@@ -64,6 +76,7 @@ const getCurrentUser = () => {
 
 function ClubPage() {
   const { id } = useParams();
+  const navigate = useNavigate();
   const { auth } = useAuth();
 
   const [club, setClub] = useState(null);
@@ -91,6 +104,12 @@ function ClubPage() {
   // Modal states
   const [showBannerModal, setShowBannerModal] = useState(false);
   const [showLogoModal, setShowLogoModal] = useState(false);
+  const [isJoining, setIsJoining] = useState(false);
+  const [showMemberMenu, setShowMemberMenu] = useState(false);
+  const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
+  const [isLeaving, setIsLeaving] = useState(false);
+
+  const memberMenuRef = useRef(null);
 
   const token = auth?.accessToken || localStorage.getItem('token');
   const currentUser = useMemo(() => auth?.user || getCurrentUser(), [auth?.user]);
@@ -154,8 +173,117 @@ function ClubPage() {
     return false;
   }, [club, currentUser]);
 
+  // Determine if the current user is already a member of this club
+  const myMembership = useMemo(() => {
+    if (!club || !currentUser) return null;
+    const currentUserId = currentUser._id || currentUser.id || currentUser.userId;
+    if (!currentUserId) return null;
+
+    return (
+      (club.membership || []).find((m) => {
+        const rawUser = m.user_id || m.user || m.userId;
+        const memberUserId = typeof rawUser === 'object' ? rawUser?._id : rawUser;
+        return memberUserId && String(memberUserId) === String(currentUserId);
+      }) || null
+    );
+  }, [club, currentUser]);
+
+  const isMember = Boolean(myMembership);
+
+  useEffect(() => {
+    const handleClickOutside = (event) => {
+      if (memberMenuRef.current && !memberMenuRef.current.contains(event.target)) {
+        setShowMemberMenu(false);
+      }
+    };
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        setShowMemberMenu(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, []);
+
   // Edit controls only render if user is the club owner/admin AND Edit Mode is active
   const canEdit = isClubAdmin && isEditMode;
+
+  // Full club sections (Recent Activities + Club Members) unlock for members, club admin, or Uni Admin
+  const canViewAllSections =
+    isClubAdmin || isMember || currentUser?.role === 'Uni Admin';
+
+  // Join Club -> POST /api/clubs/:id/join
+  const handleJoinClub = async () => {
+    if (!club || isMember || isJoining) return;
+
+    if (!token) {
+      toast.error('Please log in to join this club.');
+      return;
+    }
+
+    try {
+      setIsJoining(true);
+      const res = await axios.post(
+        `${API_BASE_URL}/api/clubs/${club._id}/join`,
+        {},
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+
+      const newMembership = res.data?.data;
+      if (newMembership) {
+        setClub((prev) => ({
+          ...prev,
+          membership: [...(prev.membership || []), newMembership],
+        }));
+      }
+      toast.success(res.data?.message || `Joined ${club.club_name}!`);
+    } catch (err) {
+      console.error('Failed to join club:', err);
+      toast.error(err.response?.data?.message || 'Failed to join club.');
+    } finally {
+      setIsJoining(false);
+    }
+  };
+
+  // Leave Club -> DELETE /api/clubs/:id/leave
+  const handleLeaveClub = async () => {
+    if (!club || !isMember || isLeaving) return;
+
+    if (!token) {
+      toast.error('Please log in to leave this club.');
+      return;
+    }
+
+    try {
+      setIsLeaving(true);
+      const res = await axios.delete(`${API_BASE_URL}/api/clubs/${club._id}/leave`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+
+      const currentUserId = currentUser?._id || currentUser?.id || currentUser?.userId;
+      setClub((prev) => ({
+        ...prev,
+        membership: (prev.membership || []).filter((m) => {
+          if (myMembership?._id && m._id === myMembership._id) return false;
+          const rawUser = m.user_id || m.user || m.userId;
+          const memberUserId = typeof rawUser === 'object' ? rawUser?._id : rawUser;
+          return String(memberUserId) !== String(currentUserId);
+        }),
+      }));
+      setShowLeaveConfirm(false);
+      setShowMemberMenu(false);
+      toast.success(res.data?.message || `You have left ${club.club_name}`);
+    } catch (err) {
+      console.error('Failed to leave club:', err);
+      toast.error(err.response?.data?.message || 'Failed to leave club.');
+    } finally {
+      setIsLeaving(false);
+    }
+  };
 
   const handleToggleEditMode = (nextMode) => {
     const target = typeof nextMode === 'boolean' ? nextMode : !isEditMode;
@@ -412,10 +540,10 @@ function ClubPage() {
             )}
 
             {/* ==================== HERO / HEADER CARD ==================== */}
-            <div className="rounded-2xl overflow-hidden shadow-sm border border-gray-200 bg-[#0b1b32]">
+            <div className="rounded-2xl shadow-sm border border-gray-200 bg-[#0b1b32]">
               {/* Banner Image */}
               <div
-                className="w-full h-52 md:h-[260px] bg-cover relative bg-slate-800"
+                className="w-full h-52 md:h-[260px] bg-cover relative bg-slate-800 rounded-t-2xl overflow-hidden"
                 style={{
                   backgroundImage: `url('${getImageUrl(club.banner_path, '/sports.jpg')}')`,
                   backgroundPosition: getImagePosition(club.banner_path),
@@ -446,7 +574,7 @@ function ClubPage() {
               </div>
 
               {/* Dark Navy Club Info Bar */}
-              <div className="px-6 py-4 flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
+              <div className="px-6 py-4 rounded-b-2xl flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
                 <div className="flex items-center gap-4">
                   <div className="relative shrink-0">
                     <div className="w-14 h-14 rounded-full bg-white flex items-center justify-center shadow-md border-2 border-slate-700 overflow-hidden">
@@ -515,6 +643,81 @@ function ClubPage() {
                       {members.length} Total Roster
                     </span>
                   </div>
+
+                  {/* Join Club / Joined Dropdown for Members & Non-Admins */}
+                  {!isClubAdmin && currentUser?.role !== 'Uni Admin' && (
+                    isMember ? (
+                      <div className="relative" ref={memberMenuRef}>
+                        <button
+                          type="button"
+                          onClick={() => setShowMemberMenu((prev) => !prev)}
+                          aria-haspopup="menu"
+                          aria-expanded={showMemberMenu}
+                          className="bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-400/30 text-xs font-semibold px-4 py-2 rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer"
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                          Joined
+                          <ChevronDown
+                            className={`w-3.5 h-3.5 transition-transform duration-150 ${
+                              showMemberMenu ? 'rotate-180' : ''
+                            }`}
+                          />
+                        </button>
+
+                        {showMemberMenu && (
+                          <div
+                            role="menu"
+                            className="absolute right-0 mt-2 w-56 bg-white rounded-xl shadow-xl border border-gray-200 py-1.5 text-[#0b1b32] z-40"
+                          >
+                            <div className="px-4 py-2 border-b border-gray-100">
+                              <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400">
+                                Membership
+                              </p>
+                              <p className="text-xs font-bold text-[#0b1b32] mt-0.5">
+                                Role: {myMembership?.club_role || 'Member'}
+                              </p>
+                            </div>
+
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                setShowMemberMenu(false);
+                                navigate('/userprofile');
+                              }}
+                              className="w-full flex items-center gap-2.5 px-4 py-2.5 text-xs font-semibold text-[#0b1b32] hover:bg-slate-50 transition-colors cursor-pointer text-left"
+                            >
+                              <User className="w-3.5 h-3.5 text-blue-600" />
+                              Member Profile
+                            </button>
+
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                setShowMemberMenu(false);
+                                setShowLeaveConfirm(true);
+                              }}
+                              className="w-full flex items-center gap-2.5 px-4 py-2.5 text-xs font-semibold text-red-600 hover:bg-red-50 transition-colors cursor-pointer text-left border-t border-gray-100"
+                            >
+                              <LogOut className="w-3.5 h-3.5" />
+                              Leave Club
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={handleJoinClub}
+                        disabled={isJoining}
+                        className="bg-[#f0c05a] hover:bg-[#e5b347] disabled:opacity-60 text-[#0b1b32] text-xs font-bold px-5 py-2.5 rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer shadow-sm"
+                      >
+                        <UserPlus className="w-4 h-4" />
+                        {isJoining ? 'Joining...' : 'Join Club'}
+                      </button>
+                    )
+                  )}
 
                   {/* Admin Action Buttons (Edit Mode Only) */}
                   {canEdit && (
@@ -661,7 +864,8 @@ function ClubPage() {
               </div>
             </div>
 
-            {/* ==================== BOTTOM ROW: ACTIVITIES & MEMBERS ==================== */}
+            {/* ==================== BOTTOM ROW: ACTIVITIES & MEMBERS (JOINED MEMBERS / ADMINS ONLY) ==================== */}
+            {canViewAllSections && (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
               {/* Recent Activities */}
               <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-200 flex flex-col">
@@ -914,6 +1118,7 @@ function ClubPage() {
                 </div>
               </div>
             </div>
+            )}
           </div>
         </main>
       </div>
@@ -1151,6 +1356,55 @@ function ClubPage() {
             }}
           />
         </>
+      )}
+
+      {/* ==================== LEAVE CLUB CONFIRMATION MODAL ==================== */}
+      {showLeaveConfirm && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="leave-club-modal-title"
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 id="leave-club-modal-title" className="text-lg font-bold text-[#0b1b32]">
+                Leave Club
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowLeaveConfirm(false)}
+                className="text-gray-400 hover:text-gray-600 cursor-pointer p-1"
+                aria-label="Close leave modal"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-xs text-gray-600 leading-relaxed">
+              Are you sure you want to leave{' '}
+              <span className="font-bold text-[#0b1b32]">{club.club_name}</span>? You will only see announcements and upcoming events until you rejoin.
+            </p>
+
+            <div className="flex justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowLeaveConfirm(false)}
+                className="px-4 py-2 text-xs font-semibold text-gray-600 bg-gray-100 hover:bg-gray-200 rounded-lg cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleLeaveClub}
+                disabled={isLeaving}
+                className="px-4 py-2 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 disabled:opacity-50 rounded-lg cursor-pointer"
+              >
+                {isLeaving ? 'Leaving...' : 'Leave Club'}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

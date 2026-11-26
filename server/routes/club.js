@@ -2,6 +2,7 @@ import express from "express";
 
 import {
   createClub,
+  getAllClubs,
   getClubById,
   updateClub,
   updateClubBanner,
@@ -10,7 +11,9 @@ import {
   updateClubPost,
   deleteClubPost,
   updateClubMemberRole,
-  removeClubMember
+  removeClubMember,
+  joinClub,
+  leaveClub
 } from "../controllers/clubController.js";
 
 import {
@@ -20,6 +23,7 @@ import {
 
 const router = express.Router();
 
+router.get("/", getAllClubs);
 router.post(
   "/",
   verifyToken,
@@ -27,6 +31,8 @@ router.post(
   createClub
 );
 router.get('/:id', getClubById);
+router.post("/:id/join", verifyToken, joinClub);
+router.delete("/:id/leave", verifyToken, leaveClub);
 router.put(
   "/:id",
   verifyToken,

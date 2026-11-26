@@ -113,6 +113,78 @@ export const createClub = async (req, res) => {
 };
 
 
+/** GET: http://localhost:4000/api/clubs?category=Technology&search=robotics&page=1&limit=6
+ * @param: Optional query params: status (default "approved"), category, search, sort ("newest" | "az"), page, limit
+*/
+export const getAllClubs = async (req, res) => {
+  try {
+    const {
+      status = "approved",
+      category,
+      search,
+      sort = "newest",
+      page = 1,
+      limit = 6
+    } = req.query;
+
+    const filter = {};
+    if (status !== "all") {
+      filter.status = status;
+    }
+
+    if (category && category !== "All Categories") {
+      filter.category = new RegExp(`^${category.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i");
+    }
+
+    if (search && search.trim()) {
+      const escaped = search.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const regex = new RegExp(escaped, "i");
+      filter.$or = [
+        { club_name: regex },
+        { description: regex },
+        { category: regex },
+        { club_id: regex }
+      ];
+    }
+
+    const pageNum = Math.max(1, parseInt(page, 10) || 1);
+    const limitNum = Math.max(1, Math.min(50, parseInt(limit, 10) || 6));
+    const skip = (pageNum - 1) * limitNum;
+
+    const sortOption = sort === "az" ? { club_name: 1 } : { createdAt: -1 };
+
+    const [clubs, total, categories] = await Promise.all([
+      Club.find(filter)
+        .select("club_id club_name category description logo_path banner_path status membership createdAt")
+        .sort(sortOption)
+        .skip(skip)
+        .limit(limitNum),
+      Club.countDocuments(filter),
+      Club.distinct("category", status !== "all" ? { status } : {})
+    ]);
+
+    res.status(200).json({
+      success: true,
+      data: clubs,
+      categories: categories.filter(Boolean).sort(),
+      pagination: {
+        total,
+        page: pageNum,
+        limit: limitNum,
+        totalPages: Math.max(1, Math.ceil(total / limitNum))
+      }
+    });
+  } catch (error) {
+    console.error("Error fetching clubs:", error);
+    res.status(500).json({
+      success: false,
+      message: "Server error",
+      error: error.message
+    });
+  }
+};
+
+
 /** GET: http://localhost:4000/api/clubs/CLB-0001
  * @param: URL param :id accepts MongoDB _id or custom club_id (e.g., "CLB-0001")
 */
@@ -628,6 +700,140 @@ export const removeClubMember = async (req, res) => {
     });
   } catch (error) {
     console.error("Error removing club member:", error);
+    res.status(500).json({
+      success: false,
+      message: "Server error",
+      error: error.message
+    });
+  }
+};
+
+
+/** POST: http://localhost:4000/api/clubs/CLB-0001/join
+ * @headers: { "Authorization": "Bearer <memberAccessToken>" }
+ * @param: URL param :id accepts MongoDB _id or custom club_id (e.g., "CLB-0001")
+*/
+export const joinClub = async (req, res) => {
+  try {
+    const club = await findClubByIdentifier(req.params.id);
+    if (!club) {
+      return res.status(404).json({
+        success: false,
+        message: "Club not found"
+      });
+    }
+
+    if (club.status !== "approved") {
+      return res.status(400).json({
+        success: false,
+        message: "Only approved clubs can be joined"
+      });
+    }
+
+    const existingMembership = await Membership.findOne({
+      user_id: req.user.id,
+      club_id: club._id
+    });
+
+    if (existingMembership) {
+      return res.status(400).json({
+        success: false,
+        message: "You are already a member of this club"
+      });
+    }
+
+    const membershipId = await getNextSequence("membership_id", "MEM");
+
+    const newMembership = await Membership.create({
+      membership_id: membershipId,
+      user_id: req.user.id,
+      club_id: club._id,
+      club_role: "Member"
+    });
+
+    await Promise.all([
+      Club.updateOne(
+        { _id: club._id },
+        { $addToSet: { membership: newMembership._id } }
+      ),
+      User.updateOne(
+        { _id: req.user.id },
+        { $addToSet: { clubs: club._id } }
+      )
+    ]);
+
+    await newMembership.populate(
+      "user_id",
+      "user_id firstName lastName email academicYear createdAt"
+    );
+
+    res.status(201).json({
+      success: true,
+      message: `Successfully joined ${club.club_name}!`,
+      data: newMembership
+    });
+  } catch (error) {
+    console.error("Error joining club:", error);
+    res.status(500).json({
+      success: false,
+      message: "Server error",
+      error: error.message
+    });
+  }
+};
+
+
+/** DELETE: http://localhost:4000/api/clubs/CLB-0001/leave
+ * @headers: { "Authorization": "Bearer <memberAccessToken>" }
+ * @param: URL param :id accepts MongoDB _id or custom club_id (e.g., "CLB-0001")
+*/
+export const leaveClub = async (req, res) => {
+  try {
+    const club = await findClubByIdentifier(req.params.id);
+    if (!club) {
+      return res.status(404).json({
+        success: false,
+        message: "Club not found"
+      });
+    }
+
+    if (await isClubOwnerOrAdmin(club, req.user?.id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Club owner or club admin cannot leave the club"
+      });
+    }
+
+    const membership = await Membership.findOneAndDelete({
+      user_id: req.user.id,
+      club_id: club._id
+    });
+
+    if (!membership) {
+      return res.status(404).json({
+        success: false,
+        message: "You are not a member of this club"
+      });
+    }
+
+    await Promise.all([
+      Club.updateOne(
+        { _id: club._id },
+        { $pull: { membership: membership._id } }
+      ),
+      User.updateOne(
+        { _id: req.user.id },
+        { $pull: { clubs: club._id } }
+      )
+    ]);
+
+    res.status(200).json({
+      success: true,
+      message: `You have left ${club.club_name}`,
+      membershipId: membership._id
+    });
+  } catch (error) {
+    console.error("Error leaving club:", error);
     res.status(500).json({
       success: false,
       message: "Server error",
