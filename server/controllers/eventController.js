@@ -2,6 +2,7 @@ import Event from "../models/Event.js";
 import Club from "../models/ClubPage.js";
 import { awardXP } from "../utils/gamification.js";
 import { recalculateClubGamification } from "../utils/clubGamification.js";
+import { defineAbilityFor, toClubSubject } from "../rbac/ability.js";
 import {
   findEventByIdentifier,
   performEventRegistration,
@@ -12,6 +13,20 @@ export const createEvent = async (req, res) => {
   try {
     const { club_id, event_id, date, location, title, poster_path, capacity, status, type } =
       req.body || {};
+
+    let targetClub = null;
+    if (club_id) {
+      targetClub = await Club.findOne({ club_id });
+      if (targetClub) {
+        const ability = req.ability || defineAbilityFor(req.user);
+        if (!ability.can("createEvent", toClubSubject(targetClub))) {
+          return res.status(403).json({
+            success: false,
+            message: "Access denied: you can only create events for your own club",
+          });
+        }
+      }
+    }
 
     const newEvent = new Event({
       ...(event_id && { event_id }),

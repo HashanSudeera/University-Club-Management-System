@@ -14,6 +14,7 @@ import {
   GlobalClubRankStatsBar,
 } from '../components/ClubRankStats.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
+import { useAbility, Can } from '@casl/react';
 
 const API_BASE_URL = 'http://localhost:4000';
 
@@ -30,10 +31,11 @@ const getInitials = (firstName = '', lastName = '') => {
 
 function Ranking() {
   const { auth } = useAuth();
+  const ability = useAbility();
   const token = auth?.accessToken || localStorage.getItem('token');
   const currentUserId = auth?.user?.id || auth?.user?._id;
   const adminUserId = auth?.user?.user_id;
-  const isClubAdmin = auth?.role === 'Club Admin' || auth?.user?.role === 'Club Admin';
+  const isClubAdmin = ability.can('viewOwnClubProgress', 'Ranking');
 
   const [userProfile, setUserProfile] = useState(null);
   const [memberships, setMemberships] = useState([]);
@@ -253,16 +255,18 @@ function Ranking() {
                       )}
                     </div>
 
-                    {token && auth?.role !== 'Uni Admin' && (
-                      <MemberTierCard
-                        xp={userProfile?.xp ?? 0}
-                        tier={userProfile?.tier || 'Bronze'}
-                        scope="global"
-                        userName={`${fullName} • Global Score (${memberships.length} ${
-                          memberships.length === 1 ? 'Club' : 'Clubs'
-                        })`}
-                      />
-                    )}
+                    <Can I="viewMemberRank" a="Ranking">
+                      {token && (
+                        <MemberTierCard
+                          xp={userProfile?.xp ?? 0}
+                          tier={userProfile?.tier || 'Bronze'}
+                          scope="global"
+                          userName={`${fullName} • Global Score (${memberships.length} ${
+                            memberships.length === 1 ? 'Club' : 'Clubs'
+                          })`}
+                        />
+                      )}
+                    </Can>
 
                     {rankStats && <GlobalRankStatsBar rankStats={rankStats} />}
                   </div>

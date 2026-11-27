@@ -10,6 +10,12 @@ import {
   syncUserGlobalXp,
 } from "../utils/gamification.js";
 import { recalculateClubGamification } from "../utils/clubGamification.js";
+import {
+  defineAbilityFor,
+  toClubSubject,
+  toClubCommentSubject,
+  CLUB_ROLES,
+} from "../rbac/ability.js";
 import mongoose from "mongoose";
 
 // Resolve club by MongoDB _id or custom club_id (e.g., "CLB-0001")
@@ -34,16 +40,27 @@ const findPostInClub = async (club, postIdentifier) => {
   return post;
 };
 
-// Verify logged-in user is the club owner (createdBy), assigned club admin (clubadmin_id), or Uni Admin
-const isClubOwnerOrAdmin = async (club, userId) => {
-  if (!club || !userId) return false;
-  if (club.createdBy && String(club.createdBy) === String(userId)) {
-    return true;
+// Evaluate CASL ability against a specific Club instance
+const canOnClub = (reqOrUser, club, action = "update") => {
+  if (!club) return false;
+  const ability =
+    reqOrUser?.ability ||
+    defineAbilityFor(reqOrUser?.user || (reqOrUser?.role ? reqOrUser : null));
+  return ability.can(action, toClubSubject(club));
+};
+
+const isClubOwnerOrAdmin = async (club, reqOrUserId) => {
+  if (!club || !reqOrUserId) return false;
+  if (typeof reqOrUserId === "object") {
+    return canOnClub(reqOrUserId, club, "update");
   }
-  const user = await User.findById(userId).select("user_id role");
+  const user = await User.findById(reqOrUserId).select("user_id role").lean();
   if (!user) return false;
-  if (user.role === "Uni Admin") return true;
-  return Boolean(club.clubadmin_id === user.user_id);
+  return defineAbilityFor({
+    id: String(user._id),
+    user_id: user.user_id,
+    role: user.role,
+  }).can("update", toClubSubject(club));
 };
 
 /** GET: http://localhost:4000/api/clubs/admins/search?q=bob&onlyAdmins=false
@@ -222,7 +239,7 @@ export const assignClubAdmin = async (req, res) => {
         membership_id: membershipId,
         user_id: targetUser._id,
         club_id: club._id,
-        club_role: "President",
+        club_role: "Member",
       });
       if (!club.membership.some((mid) => String(mid) === String(membership._id))) {
         club.membership.push(membership._id);
@@ -264,7 +281,7 @@ export const assignClubAdmin = async (req, res) => {
         }
 
         await Membership.updateOne(
-          { user_id: prevAdminUser._id, club_id: club._id, club_role: "President" },
+          { user_id: prevAdminUser._id, club_id: club._id },
           { $set: { club_role: "Member" } }
         );
       }
@@ -634,10 +651,10 @@ export const uploadClubPost = async (req, res) => {
       });
     }
 
-    if (!(await isClubOwnerOrAdmin(club, req.user?.id))) {
+    if (!canOnClub(req, club, "uploadPost")) {
       return res.status(403).json({
         success: false,
-        message: "Access denied: only the club owner or club admin can upload posts"
+        message: "Access denied: only the club admin, secretary, or treasure can upload posts"
       });
     }
 
@@ -696,7 +713,7 @@ export const updateClubPost = async (req, res) => {
       });
     }
 
-    if (!(await isClubOwnerOrAdmin(club, req.user?.id))) {
+    if (!canOnClub(req, club, "managePosts")) {
       return res.status(403).json({
         success: false,
         message: "Access denied: only the club owner or club admin can edit posts"
@@ -778,7 +795,7 @@ export const deleteClubPost = async (req, res) => {
       });
     }
 
-    if (!(await isClubOwnerOrAdmin(club, req.user?.id))) {
+    if (!canOnClub(req, club, "managePosts")) {
       return res.status(403).json({
         success: false,
         message: "Access denied: only the club owner or club admin can delete posts"
@@ -827,7 +844,7 @@ const updateClubMediaField = async (req, res, { schemaField, bodyKeys, label }) 
       });
     }
 
-    if (!(await isClubOwnerOrAdmin(club, req.user?.id))) {
+    if (!canOnClub(req, club, "update")) {
       return res.status(403).json({
         success: false,
         message: `Access denied: only the club owner or club admin can update the ${label.toLowerCase()}`
@@ -914,7 +931,7 @@ export const updateClub = async (req, res) => {
       });
     }
 
-    if (!(await isClubOwnerOrAdmin(club, req.user?.id))) {
+    if (!canOnClub(req, club, "update")) {
       return res.status(403).json({
         success: false,
         message: "Access denied: only the club owner or club admin can update club details"
@@ -980,8 +997,6 @@ export const updateClub = async (req, res) => {
 };
 
 
-const VALID_CLUB_ROLES = ["Member", "Secretary", "Treasure", "President"];
-
 const findMembershipInClub = async (club, membershipIdentifier) => {
   if (!club || !membershipIdentifier) return null;
   const memberQuery = mongoose.Types.ObjectId.isValid(membershipIdentifier)
@@ -1011,7 +1026,7 @@ export const updateClubMemberRole = async (req, res) => {
       });
     }
 
-    if (!(await isClubOwnerOrAdmin(club, req.user?.id))) {
+    if (!canOnClub(req, club, "manageMembers")) {
       return res.status(403).json({
         success: false,
         message: "Access denied: only the club owner or club admin can promote members"
@@ -1019,10 +1034,10 @@ export const updateClubMemberRole = async (req, res) => {
     }
 
     const { club_role } = req.body || {};
-    if (!VALID_CLUB_ROLES.includes(club_role)) {
+    if (!CLUB_ROLES.includes(club_role)) {
       return res.status(400).json({
         success: false,
-        message: `Invalid club role. Allowed roles: ${VALID_CLUB_ROLES.join(", ")}`
+        message: `Invalid club role. Allowed roles: ${CLUB_ROLES.join(", ")}`
       });
     }
 
@@ -1068,7 +1083,7 @@ export const removeClubMember = async (req, res) => {
       });
     }
 
-    if (!(await isClubOwnerOrAdmin(club, req.user?.id))) {
+    if (!canOnClub(req, club, "manageMembers")) {
       return res.status(403).json({
         success: false,
         message: "Access denied: only the club owner or club admin can remove members"
@@ -1133,6 +1148,13 @@ export const joinClub = async (req, res) => {
       return res.status(400).json({
         success: false,
         message: "Only approved clubs can be joined"
+      });
+    }
+
+    if (!canOnClub(req, club, "join")) {
+      return res.status(403).json({
+        success: false,
+        message: "Club owners/admins and University Admins cannot join this club as a member"
       });
     }
 
@@ -1209,7 +1231,7 @@ export const leaveClub = async (req, res) => {
       });
     }
 
-    if (await isClubOwnerOrAdmin(club, req.user?.id)) {
+    if (!canOnClub(req, club, "leave")) {
       return res.status(400).json({
         success: false,
         message: "Club owner or club admin cannot leave the club"
@@ -1261,10 +1283,10 @@ export const leaveClub = async (req, res) => {
 
 const VALID_REACTIONS = ["like", "love", "celebrate", "funny", "sad"];
 
-const isClubMemberOrAdmin = async (club, userId) => {
-  if (!club || !userId) return false;
-  if (await isClubOwnerOrAdmin(club, userId)) return true;
-  const exists = await Membership.exists({ user_id: userId, club_id: club._id });
+const isClubMemberOrAdmin = async (club, req) => {
+  if (!club || !req?.user?.id) return false;
+  if (canOnClub(req, club, "update")) return true;
+  const exists = await Membership.exists({ user_id: req.user.id, club_id: club._id });
   return Boolean(exists);
 };
 
@@ -1286,7 +1308,7 @@ export const reactToClubPost = async (req, res) => {
       return res.status(404).json({ success: false, message: "Club not found" });
     }
 
-    if (!(await isClubMemberOrAdmin(club, req.user?.id))) {
+    if (!(await isClubMemberOrAdmin(club, req))) {
       return res.status(403).json({
         success: false,
         message: "Join the club to react to posts"
@@ -1352,7 +1374,7 @@ export const commentOnClubPost = async (req, res) => {
       return res.status(404).json({ success: false, message: "Club not found" });
     }
 
-    if (!(await isClubMemberOrAdmin(club, req.user?.id))) {
+    if (!(await isClubMemberOrAdmin(club, req))) {
       return res.status(403).json({
         success: false,
         message: "Join the club to comment on posts"
@@ -1425,9 +1447,8 @@ export const deleteClubPostComment = async (req, res) => {
       return res.status(404).json({ success: false, message: "Comment not found" });
     }
 
-    const isCommentOwner = String(comment.user_id) === String(req.user?.id);
-    const isAdmin = await isClubOwnerOrAdmin(club, req.user?.id);
-    if (!isCommentOwner && !isAdmin) {
+    const ability = req.ability || defineAbilityFor(req.user);
+    if (!ability.can("delete", toClubCommentSubject(comment, club))) {
       return res.status(403).json({
         success: false,
         message: "You are not authorized to delete this comment"

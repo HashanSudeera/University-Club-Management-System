@@ -129,8 +129,8 @@ const seedDatabase = async () => {
 
     // 5. Generate IDs & Create Cross-Relationships (Memberships)
     const membershipsData = [
-      { membership_id: await getNextSequence('membership_id', 'MEM'), user_id: ca1._id, club_id: techClub._id, club_role: 'President' },
-      { membership_id: await getNextSequence('membership_id', 'MEM'), user_id: ca2._id, club_id: sportsClub._id, club_role: 'President' },
+      { membership_id: await getNextSequence('membership_id', 'MEM'), user_id: ca1._id, club_id: techClub._id, club_role: 'Member' },
+      { membership_id: await getNextSequence('membership_id', 'MEM'), user_id: ca2._id, club_id: sportsClub._id, club_role: 'Member' },
       { membership_id: await getNextSequence('membership_id', 'MEM'), user_id: ca3._id, club_id: techClub._id, club_role: 'Secretary' },
       { membership_id: await getNextSequence('membership_id', 'MEM'), user_id: cm1._id, club_id: techClub._id, club_role: 'Member' },
       { membership_id: await getNextSequence('membership_id', 'MEM'), user_id: cm2._id, club_id: techClub._id, club_role: 'Member' },

@@ -8,6 +8,7 @@ import TopNavbar from '../../components/Dashboard/TopNavbar.jsx';
 import SideNavbar from '../../components/Dashboard/SideNavbar.jsx';
 import SmallFullCalendar from '../../components/Dashboard/SmallCalendar.jsx';
 import ClubTierBadge from '../../components/ClubTierBadge.jsx';
+import { Can } from '@casl/react';
 
 const API_BASE_URL = 'http://localhost:4000';
 
@@ -67,7 +68,7 @@ const ClubAdminDashboard = () => {
 
       try {
         const adminId = auth.user.user_id;
-        const token = localStorage.getItem('token');
+        const token = auth?.accessToken || localStorage.getItem('token');
         const response = await fetch(`${API_BASE_URL}/api/clubadmin/${adminId}`, {
           headers: token ? { Authorization: `Bearer ${token}` } : {},
         });
@@ -84,7 +85,7 @@ const ClubAdminDashboard = () => {
     };
 
     fetchCreatedClub();
-  }, [auth?.user?.user_id]);
+  }, [auth?.user?.user_id, auth?.accessToken]);
 
   return (
     <div className="min-h-screen bg-blue-50 font-sans flex flex-col">
@@ -109,14 +110,16 @@ const ClubAdminDashboard = () => {
               <div className="bg-blue-50/60 border border-blue-200/80 rounded-2xl p-4 md:p-6 shadow-sm">
                 <div className="flex justify-between items-center border-b-2 border-blue-900 mb-6 pb-3">
                   <h2 className="text-xl md:text-2xl font-bold text-blue-950">Manage Club</h2>
-                  {!isLoading && !adminClub && (
-                    <Link
-                      to="/clubRegister"
-                      className="bg-blue-500 hover:bg-blue-300 text-white text-xs md:text-sm font-semibold px-5 md:px-6 py-2 md:py-2.5 rounded-lg transition-colors shadow-sm"
-                    >
-                      Add Club
-                    </Link>
-                  )}
+                  <Can I="create" a="Club">
+                    {!isLoading && !adminClub && (
+                      <Link
+                        to="/clubRegister"
+                        className="bg-blue-500 hover:bg-blue-300 text-white text-xs md:text-sm font-semibold px-5 md:px-6 py-2 md:py-2.5 rounded-lg transition-colors shadow-sm"
+                      >
+                        Add Club
+                      </Link>
+                    )}
+                  </Can>
                 </div>
 
                 {/* Conditional UI based on fetch state */}

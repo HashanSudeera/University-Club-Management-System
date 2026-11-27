@@ -6,10 +6,19 @@ import ClubPost from "../models/ClubPost.js";
 import mongoose from 'mongoose';
 import { recalculateClubGamification } from "../utils/clubGamification.js";
 
+import { ROLES } from "../rbac/ability.js";
+
 export const getAdminClub = async (req, res) => {
   try {
     // Extract the admin ID from the URL parameters
-    const { adminId } = req.params; 
+    const { adminId } = req.params;
+
+    if (req.user?.role !== ROLES.UNI_ADMIN && req.user?.user_id !== adminId) {
+      return res.status(403).json({
+        success: false,
+        message: "Access denied: you can only access your own managed club"
+      });
+    } 
 
     // Search for a club where the clubadmin_id matches AND status is 'aprove'
     const club = await Club.findOne({ 

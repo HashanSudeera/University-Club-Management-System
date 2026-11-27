@@ -1,5 +1,5 @@
 import express from "express";
-import { verifyToken, verifyRole } from "../middleware/authMiddleware.js";
+import { verifyToken, authorize } from "../middleware/authMiddleware.js";
 
 import {
   createEvent,
@@ -17,11 +17,11 @@ const router = express.Router();
 router.get("/", getAllEvents);
 router.get("/:id", getEventById);
 
-// Protected routes (user must be logged in with verifyToken)
-router.post("/create", verifyToken, verifyRole("Club Admin", "Uni Admin"), createEvent);
-router.post("/:eventId/register", verifyToken, registerForEvent);
-router.post("/:eventId/attend", verifyToken, markEventAttendance);
-router.post("/:eventId/feedback", verifyToken, submitEventFeedback);
-router.post("/:eventId/volunteer", verifyToken, volunteerForEvent);
+// Protected routes secured with CASL RBAC
+router.post("/create", verifyToken, authorize("create", "Event"), createEvent);
+router.post("/:eventId/register", verifyToken, authorize("register", "Event"), registerForEvent);
+router.post("/:eventId/attend", verifyToken, authorize("attend", "Event"), markEventAttendance);
+router.post("/:eventId/feedback", verifyToken, authorize("feedback", "Event"), submitEventFeedback);
+router.post("/:eventId/volunteer", verifyToken, authorize("volunteer", "Event"), volunteerForEvent);
 
 export default router;

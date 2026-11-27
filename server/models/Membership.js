@@ -17,7 +17,7 @@ const MembershipSchema = new mongoose.Schema({
   },
   club_role: {
     type: String,
-    enum: ["Member", "Secretary", "Treasure", "President"],
+    enum: ["Member", "Secretary", "Treasure"],
     default: "Member",
   },
   xp: {

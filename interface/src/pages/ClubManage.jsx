@@ -17,6 +17,8 @@ import ImageUploadModal from '../components/ImageUploadModal';
 import ClubGamificationCard from '../components/ClubGamificationCard';
 import ClubTierBadge from '../components/ClubTierBadge';
 import { useAuth } from '../context/AuthContext';
+import { useAbility } from '@casl/react';
+import { toClubSubject } from '../rbac/ability';
 
 const API_BASE_URL = 'http://localhost:4000';
 
@@ -49,9 +51,10 @@ const getImagePosition = (path) => {
 
 export default function ClubManage() {
   const { id } = useParams();
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const { auth } = useAuth();
+  const ability = useAbility();
 
   const activeTab = searchParams.get('tab') === 'statistics' ? 'statistics' : 'profile';
 
@@ -198,8 +201,8 @@ export default function ClubManage() {
       toast.error('Club category is required.');
       return;
     }
-    if (!token) {
-      toast.error('Please log in as a Club Admin to save changes.');
+    if (!token || !ability.can('update', toClubSubject(club))) {
+      toast.error('You do not have permission to edit this club.');
       return;
     }
 

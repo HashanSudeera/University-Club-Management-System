@@ -24,7 +24,7 @@ import {
 
 import {
   verifyToken,
-  verifyRole
+  authorize
 } from "../middleware/authMiddleware.js";
 
 const router = express.Router();
@@ -34,76 +34,96 @@ router.get("/leaderboard", getClubLeaderboard);
 router.get(
   "/admins/search",
   verifyToken,
-  verifyRole("Uni Admin"),
+  authorize("search", "ClubAdminAssignment", "Only University Admins can search club admin candidates"),
   searchClubAdminCandidates
 );
 router.post(
   "/",
   verifyToken,
-  verifyRole("Club Admin"),
+  authorize("create", "Club"),
   createClub
 );
 router.get('/:id', getClubById);
 router.patch(
   "/:id/assign-admin",
   verifyToken,
-  verifyRole("Uni Admin"),
+  authorize("assign", "ClubAdminAssignment", "Only University Admins can assign a Club Admin"),
   assignClubAdmin
 );
-router.post("/:id/join", verifyToken, joinClub);
-router.delete("/:id/leave", verifyToken, leaveClub);
+router.post(
+  "/:id/join",
+  verifyToken,
+  authorize("join", "Club", "Your role cannot enroll in clubs as a member"),
+  joinClub
+);
+router.delete(
+  "/:id/leave",
+  verifyToken,
+  authorize("leave", "Club", "Your role cannot leave a club as a member"),
+  leaveClub
+);
 router.put(
   "/:id",
   verifyToken,
-  verifyRole("Club Admin", "Uni Admin"),
+  authorize("update", "Club"),
   updateClub
 );
 router.put(
   "/:id/banner",
   verifyToken,
-  verifyRole("Club Admin", "Uni Admin"),
+  authorize("update", "Club"),
   updateClubBanner
 );
 router.put(
   "/:id/logo",
   verifyToken,
-  verifyRole("Club Admin", "Uni Admin"),
+  authorize("update", "Club"),
   updateClubLogo
 );
 
 router.patch(
   "/:id/members/:membershipId/role",
   verifyToken,
-  verifyRole("Club Admin", "Uni Admin"),
+  authorize("manageMembers", "Club"),
   updateClubMemberRole
 );
 router.delete(
   "/:id/members/:membershipId",
   verifyToken,
-  verifyRole("Club Admin", "Uni Admin"),
+  authorize("manageMembers", "Club"),
   removeClubMember
 );
 
 router.post(
   "/:id/posts",
   verifyToken,
-  verifyRole("Club Admin", "Uni Admin"),
+  authorize("uploadPost", "Club"),
   uploadClubPost
 );
 router.put(
   "/:id/posts/:postId",
   verifyToken,
-  verifyRole("Club Admin", "Uni Admin"),
+  authorize("managePosts", "Club"),
   updateClubPost
 );
 router.delete(
   "/:id/posts/:postId",
   verifyToken,
-  verifyRole("Club Admin", "Uni Admin"),
+  authorize("managePosts", "Club"),
   deleteClubPost
 );
-router.post("/:id/posts/:postId/react", verifyToken, reactToClubPost);
-router.post("/:id/posts/:postId/comments", verifyToken, commentOnClubPost);
+router.post(
+  "/:id/posts/:postId/react",
+  verifyToken,
+  authorize("react", "ClubPost"),
+  reactToClubPost
+);
+router.post(
+  "/:id/posts/:postId/comments",
+  verifyToken,
+  authorize("comment", "ClubPost"),
+  commentOnClubPost
+);
 router.delete(
   "/:id/posts/:postId/comments/:commentId",
   verifyToken,

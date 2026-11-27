@@ -30,14 +30,16 @@ import SideNavbar from '../components/Dashboard/SideNavbar';
 import ImageUploadModal from '../components/ImageUploadModal';
 import MemberTierCard, { TierBadge } from '../components/MemberTierCard';
 import ClubTierBadge from '../components/ClubTierBadge';
+import { useAbility } from '@casl/react';
 import { useAuth } from '../context/AuthContext';
+import {
+  defineAbilityFor,
+  toClubSubject,
+  toClubCommentSubject,
+  ROLE_SORT_ORDER,
+} from '../rbac/ability';
 
 const API_BASE_URL = 'http://localhost:4000';
-
-const ROLE_SORT_ORDER = ['member', 'secretary', 'treasure', 'president', 'club admin'];
-
-// Roles allowed to see the Edit Mode switch
-const ADMIN_ROLES = ['ADMIN', 'Club Admin', 'PRESIDENT', 'OWNER'];
 
 const DEFAULT_SECTION_ORDER = ['announcements', 'events', 'activities', 'members'];
 
@@ -200,6 +202,7 @@ function ClubPage() {
   const memberMenuRef = useRef(null);
 
   const token = auth?.accessToken || localStorage.getItem('token');
+  const ability = useAbility();
   const currentUser = useMemo(() => auth?.user || getCurrentUser(), [auth?.user]);
 
   useEffect(() => {
@@ -228,42 +231,7 @@ function ClubPage() {
     }
   }, [id, token]);
 
-  // Determine if the current user is a Uni Admin, the club owner, or assigned Club Admin
-  const isClubAdmin = useMemo(() => {
-    if (!club || !currentUser) return false;
-
-    if (currentUser.role === 'Uni Admin') {
-      return true;
-    }
-
-    const currentUserId = currentUser._id || currentUser.id || currentUser.userId;
-
-    // 1. Check if user is the assigned club admin (clubadmin_id matches user_id)
-    if (club.clubadmin_id && currentUser.user_id && club.clubadmin_id === currentUser.user_id) {
-      return true;
-    }
-
-    // 2. Check if user is the club creator
-    const creatorId = typeof club.createdBy === 'object' ? club.createdBy?._id : club.createdBy;
-    if (creatorId && currentUserId && String(creatorId) === String(currentUserId)) {
-      return true;
-    }
-
-    // 3. Check if user has an admin role in club.membership
-    const membersList = club.membership || [];
-    const userMembership = membersList.find((m) => {
-      const rawUser = m.user_id || m.user || m.userId;
-      const memberUserId = typeof rawUser === 'object' ? rawUser?._id : rawUser;
-      return memberUserId && currentUserId && String(memberUserId) === String(currentUserId);
-    });
-
-    const memberRole = userMembership?.club_role || userMembership?.role;
-    if (memberRole && ADMIN_ROLES.map((r) => r.toUpperCase()).includes(memberRole.toUpperCase())) {
-      return true;
-    }
-
-    return false;
-  }, [club, currentUser]);
+  const clubSubject = useMemo(() => toClubSubject(club), [club]);
 
   // Determine if the current user is already a member of this club
   const myMembership = useMemo(() => {
@@ -279,6 +247,42 @@ function ClubPage() {
       }) || null
     );
   }, [club, currentUser]);
+
+  // Merge live club membership role (Secretary / Treasure) into CASL ability for this page
+  const clubAbility = useMemo(() => {
+    if (!currentUser || !club || !myMembership) return ability;
+    const baseMemberships = Array.isArray(currentUser.memberships)
+      ? currentUser.memberships
+      : [];
+    const mergedUser = {
+      ...currentUser,
+      role: auth?.role || currentUser.role,
+      memberships: [
+        ...baseMemberships.filter(
+          (m) => String(m.clubMongoId) !== String(club._id)
+        ),
+        {
+          clubMongoId: club._id ? String(club._id) : undefined,
+          clubCustomId: club.club_id,
+          club_role: myMembership.club_role,
+        },
+      ],
+    };
+    return defineAbilityFor(mergedUser);
+  }, [ability, auth?.role, club, currentUser, myMembership]);
+
+  // Evaluate club management & executive permissions via CASL
+  const isClubAdmin = useMemo(() => {
+    if (!club) return false;
+    return clubAbility.can('update', clubSubject);
+  }, [clubAbility, club, clubSubject]);
+
+  const canAssignClubAdmin = clubAbility.can('assign', 'ClubAdminAssignment');
+  const canUploadPost = club ? clubAbility.can('uploadPost', clubSubject) : false;
+  const canCreateClubAnnouncement = club
+    ? clubAbility.can('createAnnouncement', clubSubject)
+    : false;
+  const canCreateClubEvent = club ? clubAbility.can('createEvent', clubSubject) : false;
 
   const isMember = Boolean(myMembership);
 
@@ -301,12 +305,22 @@ function ClubPage() {
     };
   }, []);
 
-  // Edit controls only render if user is the club owner/admin AND Edit Mode is active
+  // Edit controls only render if CASL permits updating this club AND Edit Mode is active
   const canEdit = isClubAdmin && isEditMode;
 
-  // Full club sections (Recent Activities + Club Members) unlock for members, club admin, or Uni Admin
-  const canViewAllSections =
-    isClubAdmin || isMember || currentUser?.role === 'Uni Admin';
+  // Per-club Secretary / Treasure creation controls (shown directly without full Edit Mode)
+  const canShowAddAnnouncementBtn = isClubAdmin ? canEdit : canCreateClubAnnouncement;
+  const canShowAddEventBtn = isClubAdmin ? canEdit : canCreateClubEvent;
+  const canShowPublishPostBox = isClubAdmin ? canEdit : canUploadPost;
+
+  // Full club sections unlock for enrolled members, the club's Club Admin, or Uni Admin
+  const canViewAllSections = isClubAdmin || isMember;
+
+  // Join / Leave button visibility governed by CASL join/leave rules on this club
+  const canEnrollInClub = useMemo(() => {
+    if (!club || isClubAdmin) return false;
+    return isMember ? clubAbility.can('leave', clubSubject) : clubAbility.can('join', clubSubject);
+  }, [clubAbility, club, clubSubject, isClubAdmin, isMember]);
 
   // Join Club -> POST /api/clubs/:id/join
   const handleJoinClub = async () => {
@@ -416,7 +430,7 @@ function ClubPage() {
   // Upload Club Post -> POST /api/clubs/:id/posts
   const handlePublishPost = async (e) => {
     if (e) e.preventDefault();
-    if (!club || !canEdit) return;
+    if (!club || !canShowPublishPostBox) return;
 
     if (!postTitle.trim()) {
       toast.error('Please enter a post title.');
@@ -424,7 +438,7 @@ function ClubPage() {
     }
 
     if (!token) {
-      toast.error('Please log in as the club admin to publish a post.');
+      toast.error('Please log in with permission to upload a club post.');
       return;
     }
 
@@ -865,7 +879,7 @@ function ClubPage() {
                 {announcements.length} Active
               </span>
             </div>
-            {canEdit && (
+            {canShowAddAnnouncementBtn && (
               <Link
                 to="/announcements"
                 draggable={false}
@@ -934,7 +948,7 @@ function ClubPage() {
                 {events.length} Scheduled
               </span>
             </div>
-            {canEdit && (
+            {canShowAddEventBtn && (
               <Link
                 to="/AddEvent"
                 draggable={false}
@@ -1020,8 +1034,8 @@ function ClubPage() {
             )}
           </div>
 
-          {/* Create Post Box (Edit Mode Only) */}
-          {canEdit && (
+          {/* Create Post Box (Club Admin in Edit Mode, or Secretary / Treasure) */}
+          {canShowPublishPostBox && (
             <form
               onSubmit={handlePublishPost}
               className="border border-gray-200 rounded-xl p-4 bg-[#fafbfd] mb-5 space-y-3"
@@ -1322,15 +1336,13 @@ function ClubPage() {
                                     {comments.map((c) => {
                                       const cUser =
                                         typeof c.user_id === 'object' ? c.user_id : null;
-                                      const cUserId = cUser?._id || c.user_id;
                                       const cName = cUser?.firstName
                                         ? `${cUser.firstName} ${cUser.lastName || ''}`.trim()
                                         : 'Club Member';
-                                      const canDeleteComment =
-                                        isClubAdmin ||
-                                        (cUserId &&
-                                          currentUserId &&
-                                          String(cUserId) === String(currentUserId));
+                                      const canDeleteComment = clubAbility.can(
+                                        'delete',
+                                        toClubCommentSubject(c, club)
+                                      );
 
                                       return (
                                         <div
@@ -1501,12 +1513,12 @@ function ClubPage() {
 
           {/* Footer */}
           <div className="mt-4 pt-3.5 border-t border-gray-100 flex items-center justify-between">
-            {canEdit || currentUser?.role === 'Uni Admin' ? (
+            {canEdit || canAssignClubAdmin ? (
               <Link
                 to={`/clubmembermanage/${club._id}`}
                 className="text-xs font-semibold text-blue-600 hover:underline"
               >
-                {currentUser?.role === 'Uni Admin'
+                {canAssignClubAdmin
                   ? `Manage Members & Admin (${members.length})`
                   : `View Full Roster (${members.length})`}
               </Link>
@@ -1728,8 +1740,8 @@ function ClubPage() {
                     </span>
                   </div>
 
-                  {/* Join Club / Joined Dropdown for Members & Non-Admins */}
-                  {!isClubAdmin && currentUser?.role !== 'Uni Admin' && (
+                  {/* Join Club / Joined Dropdown governed by CASL join/leave permissions */}
+                  {canEnrollInClub && (
                     isMember ? (
                       <div className="relative" ref={memberMenuRef}>
                         <button

@@ -16,12 +16,12 @@ import TopNav from '../components/Dashboard/TopNavbar';
 import SideBar from '../components/Dashboard/ClubmanageSide';
 import { TierBadge } from '../components/MemberTierCard';
 import { useAuth } from '../context/AuthContext';
+import { useAbility, Can } from '@casl/react';
+import { CLUB_ROLES } from '../rbac/ability';
 
 const API_BASE_URL = 'http://localhost:4000';
-const CLUB_ROLES = ['Member', 'Secretary', 'Treasure', 'President'];
 
 const ROLE_BADGE_STYLES = {
-  President: 'bg-amber-100 text-amber-800',
   Secretary: 'bg-blue-100 text-blue-900',
   Treasure: 'bg-emerald-100 text-emerald-800',
   Member: 'bg-slate-100 text-slate-700',
@@ -42,11 +42,12 @@ export default function ClubMemberManage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { auth } = useAuth();
+  const ability = useAbility();
 
   const token = auth?.accessToken || localStorage.getItem('token');
   const currentUserId = auth?.user?.id || auth?.user?._id;
   const adminUserId = auth?.user?.user_id;
-  const isUniAdmin = (auth?.role || auth?.user?.role) === 'Uni Admin';
+  const canAssignClubAdmin = ability.can('assign', 'ClubAdminAssignment');
 
   const [club, setClub] = useState(null);
   const [members, setMembers] = useState([]);
@@ -249,7 +250,7 @@ export default function ClubMemberManage() {
   };
 
   useEffect(() => {
-    if (!showAddAdminModal || !isUniAdmin || !token) return;
+    if (!showAddAdminModal || !canAssignClubAdmin || !token) return;
 
     let ignore = false;
     const timer = setTimeout(async () => {
@@ -280,7 +281,7 @@ export default function ClubMemberManage() {
       ignore = true;
       clearTimeout(timer);
     };
-  }, [showAddAdminModal, isUniAdmin, token, adminSearchQuery, onlyClubAdmins]);
+  }, [showAddAdminModal, canAssignClubAdmin, token, adminSearchQuery, onlyClubAdmins]);
 
   const handleAssignClubAdmin = async (candidate) => {
     if (!club || !candidate?._id || !token || assigningAdminId) return;
@@ -314,7 +315,7 @@ export default function ClubMemberManage() {
             if (replacedId && mUid && String(mUid) === String(replacedId)) {
               return {
                 ...m,
-                club_role: m.club_role === 'President' ? 'Member' : m.club_role,
+                club_role: 'Member',
                 user_id:
                   typeof m.user_id === 'object'
                     ? { ...m.user_id, role: 'Club Member' }
@@ -408,7 +409,7 @@ export default function ClubMemberManage() {
                 <div className="flex flex-wrap items-center justify-between gap-4 mb-6 pb-6 border-b border-grey-200">
                   <div className="max-w-2xl">
                     <p className="text-regular-body text-grey-300">
-                      Manage enrolled members for your club. Promote members to leadership roles (Secretary, Treasure, President) or remove members from the roster.
+                      Manage enrolled members for your club. Promote members to leadership roles (Secretary, Treasure) or remove members from the roster.
                     </p>
                   </div>
                 </div>
@@ -436,7 +437,7 @@ export default function ClubMemberManage() {
                       </div>
                     </div>
 
-                    {isUniAdmin && (
+                    <Can I="assign" a="ClubAdminAssignment">
                       <button
                         type="button"
                         onClick={() => {
@@ -447,7 +448,7 @@ export default function ClubMemberManage() {
                       >
                         Change / Search Admin
                       </button>
-                    )}
+                    </Can>
                   </div>
                 )}
 
@@ -789,7 +790,8 @@ export default function ClubMemberManage() {
       )}
 
       {/* University Admin: Search & Add Club Admin Modal */}
-      {isUniAdmin && showAddAdminModal && (
+      <Can I="assign" a="ClubAdminAssignment">
+        {showAddAdminModal && (
         <div
           role="dialog"
           aria-modal="true"
@@ -937,7 +939,8 @@ export default function ClubMemberManage() {
             </div>
           </div>
         </div>
-      )}
+        )}
+      </Can>
     </div>
   );
 }

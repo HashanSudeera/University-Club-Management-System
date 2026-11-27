@@ -7,6 +7,7 @@ import {Link} from 'react-router-dom';
 // Imported external components
 import TopNavbar from '../components/Dashboard/TopNavbar.jsx';
 import SideNavbar from '../components/Dashboard/SideNavbar.jsx';
+import { Can } from '@casl/react';
 
 export default function EventCalendar() {
   return (
@@ -28,9 +29,11 @@ export default function EventCalendar() {
             {/* Page Header */}
             <div className="flex items-center justify-between px-8 py-5 border-b-[3px] border-[#0B1727] shrink-0">
               <h2 className="text-[26px] font-bold text-[#0B1727]">Event Calendar</h2>
-              <Link to='/AddEvent' className="bg-[#0B1727] text-white px-8 py-2.5 rounded text-sm font-medium hover:bg-opacity-90 transition-colors">
-                Add Event
-              </Link>
+              <Can I="create" a="Event">
+                <Link to='/AddEvent' className="bg-[#0B1727] text-white px-8 py-2.5 rounded text-sm font-medium hover:bg-opacity-90 transition-colors">
+                  Add Event
+                </Link>
+              </Can>
             </div>
 
             {/* Calendar Wrapper */}

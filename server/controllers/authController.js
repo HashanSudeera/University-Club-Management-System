@@ -138,6 +138,14 @@ const login = async (req, res) => {
       sameSite: "strict",
       maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
     });
+
+    const execMemberships = await Membership.find({
+      user_id: user._id,
+      club_role: { $in: ["Secretary", "Treasure"] },
+    })
+      .populate("club_id", "club_id")
+      .lean();
+
     //send access token and user data to frontend
     res.status(200).json({
       accessToken,
@@ -151,6 +159,11 @@ const login = async (req, res) => {
         academicYear: user.academicYear,
         xp: user.xp ?? 0,
         tier: user.tier || calculateGlobalTier(user.xp ?? 0),
+        memberships: execMemberships.map((m) => ({
+          clubMongoId: m.club_id?._id ? String(m.club_id._id) : m.club_id ? String(m.club_id) : undefined,
+          clubCustomId: m.club_id?.club_id,
+          club_role: m.club_role,
+        })),
       },
     });
 
@@ -185,6 +198,13 @@ const refreshToken = async (req, res) => {
       { expiresIn: "15m" }
     );
 
+    const execMemberships = await Membership.find({
+      user_id: user._id,
+      club_role: { $in: ["Secretary", "Treasure"] },
+    })
+      .populate("club_id", "club_id")
+      .lean();
+
     res.status(200).json({
       accessToken: newAccessToken,
       user: {
@@ -197,6 +217,11 @@ const refreshToken = async (req, res) => {
         academicYear: user.academicYear,
         xp: user.xp ?? 0,
         tier: user.tier || calculateGlobalTier(user.xp ?? 0),
+        memberships: execMemberships.map((m) => ({
+          clubMongoId: m.club_id?._id ? String(m.club_id._id) : m.club_id ? String(m.club_id) : undefined,
+          clubCustomId: m.club_id?.club_id,
+          club_role: m.club_role,
+        })),
       },
     });
   } catch (error) {

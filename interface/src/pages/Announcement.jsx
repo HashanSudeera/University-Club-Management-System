@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import TopNavbar from '../components/Dashboard/TopNavbar';
 import SideNavbar from '../components/Dashboard/SideNavbar';
+import { Can } from '@casl/react';
 
 const Announcements = () => {
   // To check if the pop up open or close
@@ -67,12 +68,14 @@ const Announcements = () => {
               <div className="flex justify-between items-center border-b-2 border-blue-900 pb-3">
                 <h1 className="text-2xl md:text-3xl font-bold text-blue-950">Announcements</h1>
                 
-                <button 
-                  onClick={() => setIsOpen(true)} 
-                  className="bg-[#031428] hover:bg-slate-800 text-white text-sm font-medium px-4 py-2.5 rounded-lg transition-colors cursor-pointer shadow-sm"
-                >
-                  + Add Announcement
-                </button>
+                <Can I="create" a="Announcement">
+                  <button 
+                    onClick={() => setIsOpen(true)} 
+                    className="bg-[#031428] hover:bg-slate-800 text-white text-sm font-medium px-4 py-2.5 rounded-lg transition-colors cursor-pointer shadow-sm"
+                  >
+                    + Add Announcement
+                  </button>
+                </Can>
               </div>
 
               {/* Announcements List Container */}
