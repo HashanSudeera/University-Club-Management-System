@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
+import toast from "react-hot-toast";
 import { Calendar, MapPin, Download, Trash2, Ticket, AlertCircle } from 'lucide-react';
 import TopNavbar from '../components/Dashboard/TopNavbar.jsx';
 import SideNavbar from '../components/Dashboard/SideNavbar.jsx';
@@ -45,11 +46,11 @@ const MyRegistrations = () => {
         withCredentials: true,
       });
 
-      // Remove the cancelled registration from UI
+           // Remove the cancelled registration from UI
       setRegistrations((prev) => prev.filter((item) => item._id !== regId));
-      alert("Registration cancelled successfully.");
+      toast.success("Registration cancelled successfully.");
     } catch (err) {
-      alert(err.response?.data?.message || "Failed to cancel registration.");
+      toast.error(err.response?.data?.message || "Failed to cancel registration.");
     } finally {
       setCancellingId(null);
     }

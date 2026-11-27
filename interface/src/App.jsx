@@ -1,6 +1,8 @@
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { AuthProvider } from "./context/AuthContext";
+import { Toaster } from "react-hot-toast";
 import "./index.css";
+
 //pages
 import Register from "./pages/Register";
 import Login from "./pages/Login";
@@ -30,6 +32,34 @@ function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
+        {/* Global Toast Notification Container */}
+        <Toaster 
+          position="top-right" 
+          reverseOrder={false}
+          toastOptions={{
+            duration: 4000,
+            style: {
+              background: '#031428',
+              color: '#fff',
+              fontSize: '14px',
+              borderRadius: '10px',
+              padding: '12px 16px',
+            },
+            success: {
+              iconTheme: {
+                primary: '#4ade80',
+                secondary: '#031428',
+              },
+            },
+            error: {
+              iconTheme: {
+                primary: '#ef4444',
+                secondary: '#031428',
+              },
+            },
+          }}
+        />
+        <Routes></Routes>
         <Routes>
           <Route
             path="/login"

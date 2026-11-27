@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
+import toast from "react-hot-toast";
 import axios from 'axios';
 import { Calendar, MapPin, Users, ArrowLeft, Download } from 'lucide-react';
 import TopNavbar from '../components/Dashboard/TopNavbar.jsx';
@@ -43,14 +44,17 @@ const EventDetail = () => {
         "http://localhost:4000/api/eventRegisters/register",
         { event_id: event.event_id, addons: {} },
         {
-          headers: { Authorization: `Bearer ${auth.accessToken}` },
+          headers: { Authorization: `Bearer ${auth?.accessToken}` },
           withCredentials: true,
         }
       );
       setRegistered(true);
       setTicket(res.data.data.ticket_path);
+      toast.success("🎉 Successfully registered for the event!");
     } catch (err) {
-      setRegError(err.response?.data?.message || "Registration failed");
+      const msg = err.response?.data?.message || "Registration failed";
+      setRegError(msg);
+      toast.error(msg);
     } finally {
       setRegistering(false);
     }
@@ -78,18 +82,18 @@ const EventDetail = () => {
             {event && (
               <div className="bg-white rounded-2xl shadow-sm border border-blue-100 overflow-hidden">
 
-            {/* Top Banner */}
-            <div className="h-48 bg-[#031428] flex items-center justify-center overflow-hidden">
-             {event.poster_path ? (
-                <img
-                src={`http://localhost:4000${event.poster_path}`}
-                alt={event.title}
-                className="w-full h-full object-cover"
-                 />
-               ) : (
-               <span className="text-amber-200 text-6xl font-black opacity-20">EVT</span>
-                )}
-                   </div>
+                {/* Top Banner */}
+                <div className="h-48 bg-[#031428] flex items-center justify-center overflow-hidden">
+                  {event.poster_path ? (
+                    <img
+                      src={`http://localhost:4000${event.poster_path}`}
+                      alt={event.title}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <span className="text-amber-200 text-6xl font-black opacity-20">EVT</span>
+                  )}
+                </div>
 
                 {/* Event Info */}
                 <div className="p-6 space-y-4">
@@ -126,10 +130,9 @@ const EventDetail = () => {
                     </div>
                   </div>
 
-
-                     {/* View Participants Button — only visible to the creator Admin */}
-                    {auth?.role === 'Club Admin' && 
-                     (!event.createdBy || event.createdBy === auth?.user?._id || event.createdBy?._id === auth?.user?._id) && (
+                  {/* View Participants Button — only visible to the creator Admin */}
+                  {auth?.role === 'Club Admin' && 
+                   (!event.createdBy || event.createdBy === auth?.user?._id || event.createdBy?._id === auth?.user?._id) && (
                     <div className="pt-2 pb-1 border-t border-gray-100 flex justify-end">
                       <button
                         onClick={() => navigate(`/events/${id}/participants`)}
@@ -141,9 +144,8 @@ const EventDetail = () => {
                     </div>
                   )}
 
-                  
                   {/* Register Button — for Club Members and Club Admins */}
-                     {(auth?.role === 'Club Member' || auth?.role === 'Club Admin') && event.type === 'register' && !registered && (
+                  {(auth?.role === 'Club Member' || auth?.role === 'Club Admin') && event.type === 'register' && !registered && (
                     <div className="pt-2">
                       {regError && <p className="text-red-500 text-sm mb-2">{regError}</p>}
                       <button

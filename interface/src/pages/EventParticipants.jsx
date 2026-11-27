@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import axios from 'axios';
+import toast from "react-hot-toast";
 import { ArrowLeft, Download, Search, AlertCircle } from 'lucide-react';
 import TopNavbar from '../components/Dashboard/TopNavbar.jsx';
 import SideNavbar from '../components/Dashboard/SideNavbar.jsx';
@@ -50,8 +51,8 @@ const EventParticipants = () => {
     return fullName.includes(q) || email.includes(q) || regId.includes(q);
   });
 
-  const handleExportCSV = () => {
-    if (participants.length === 0) return alert("No participants to export!");
+   const handleExportCSV = () => {
+    if (participants.length === 0) return toast.error("No participants to export!");
 
     const headers = ["Reg ID", "First Name", "Last Name", "Email", "Academic Year", "Addons", "Registered At"];
     const rows = participants.map((p) => [
@@ -74,6 +75,7 @@ const EventParticipants = () => {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    toast.success("Attendee list exported to CSV!");
   };
 
   return (
