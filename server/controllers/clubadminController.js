@@ -1,46 +1,33 @@
 import Club from "../models/ClubPage.js";
-import Membership from "../models/Membership.js"; 
-import Event from "../models/Event.js"; 
-import Announcement from "../models/Announcement.js"; 
-import ClubPost from "../models/ClubPost.js"; 
-import mongoose from 'mongoose';
+import Membership from "../models/Membership.js";
+import Event from "../models/Event.js";
+import Announcement from "../models/Announcement.js";
+import ClubPost from "../models/ClubPost.js";
+import mongoose from "mongoose";
 
 export const getAdminClub = async (req, res) => {
   try {
-    // Extract the admin ID from the URL parameters
-    const { adminId } = req.params; 
+    const adminId = req.user.id;
 
-    // Search for a club where the clubadmin_id matches AND status is 'aprove'
-    const club = await Club.findOne({ 
-        clubadmin_id: adminId,
-        status: 'aprove' 
+    const clubs = await Club.find({
+      clubadmin_id: adminId,
     })
-      .populate('membership')
-      .populate('event')
-      .populate('announcement')
-      .populate('club_post');
+      .populate("membership")
+      .populate("event")
+      .populate("announcement")
+      .populate("club_post");
 
-    // If no club is found, or it exists but is still 'pending'
-    if (!club) {
-      return res.status(404).json({
-        success: false,
-        message: "No approved club found for this admin.",
-        admin_id: adminId
-      });
-    }
-
-    // Return the successfully found and approved club
     return res.status(200).json({
       success: true,
-      data: club
+      count: clubs.length,
+      data: clubs,
     });
-
   } catch (error) {
-    console.error("Error fetching admin's club:", error);
+    console.error("Error fetching admin clubs:", error);
+
     return res.status(500).json({
       success: false,
-      message: "Server error while retrieving the club.",
-      error: error.message
+      message: "Server error while retrieving clubs.",
     });
   }
 };

@@ -4,8 +4,8 @@ import "./index.css";
 //pages
 import Register from "./pages/Register";
 import Login from "./pages/Login";
-import ClubAdminDashboard from "./pages/clubAdmin/ClubAdminDashboard";
-import ClubMamberDashboard from "./pages/clubMember/ClubMemberDashboard";
+import ClubAdminDashboard from "./pages/clubAdmin/clubAdminDashboard";
+import ClubMamberDashboard from "./pages/clubMember/clubMemberDashboard";
 import PrivateRoute from "./components/PrivateRoute";
 import PublicRoute from "./components/PublicRoute";
 import Home from "./pages/Home";

@@ -3,20 +3,14 @@ import getNextSequence from "../utils/generateId.js";
 
 export const createClub = async (req, res) => {
   try {
-
-    const {
-      club_name,
-      category,
-      description,
-      logo_path,
-      banner_path
-    } = req.body;
+    const { club_name, category, description, logo_path, banner_path } =
+      req.body;
 
     // 1. Validate required fields
     if (!club_name || !category) {
       return res.status(400).json({
         success: false,
-        message: "Club name and category are required"
+        message: "Club name and category are required",
       });
     }
 
@@ -34,25 +28,24 @@ export const createClub = async (req, res) => {
 
       // Logged-in user
       createdBy: req.user.id,
+      clubadmin_id: req.user.id,
 
       // Default status
-      status: "pending"
+      status: "pending",
     });
 
     // 4. Send response
     res.status(201).json({
       success: true,
       message: "Club created successfully and sent for approval",
-      data: club
+      data: club,
     });
-
   } catch (error) {
-
     console.error("Error creating club:", error);
 
     res.status(500).json({
       success: false,
-      message: "Server error"
+      message: "Server error",
     });
   }
 };

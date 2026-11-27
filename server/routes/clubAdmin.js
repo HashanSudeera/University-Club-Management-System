@@ -1,9 +1,9 @@
-import express from 'express';
-import { getAdminClub } from '../controllers/clubadminController.js';
+import express from "express";
+import { getAdminClub } from "../controllers/clubadminController.js";
+import { verifyToken, verifyRole } from "../middleware/authMiddleware.js";
 
 const router = express.Router();
 
-// Define the GET route. Note the :adminId parameter.
-router.get('/:adminId', getAdminClub);
+router.get("/my-clubs", verifyToken, verifyRole("Club Admin"), getAdminClub);
 
 export default router;
