@@ -17,10 +17,11 @@ export const verifyToken = (req, res, next) => {
   });
 };
 
-export const verifyRole = (role) => {
+export const verifyRole = (...roles) => {
+  const allowedRoles = roles.flat();
   return (req, res, next) => {
     const userRole = req.user?.role;
-    if (userRole !== role) {
+    if (!allowedRoles.includes(userRole)) {
       return res.status(403).json({ message: "Access denied" });
     }
     next();

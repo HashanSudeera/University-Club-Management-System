@@ -34,14 +34,276 @@ const findPostInClub = async (club, postIdentifier) => {
   return post;
 };
 
-// Verify logged-in user is the club owner (createdBy) or assigned club admin (clubadmin_id)
+// Verify logged-in user is the club owner (createdBy), assigned club admin (clubadmin_id), or Uni Admin
 const isClubOwnerOrAdmin = async (club, userId) => {
   if (!club || !userId) return false;
   if (club.createdBy && String(club.createdBy) === String(userId)) {
     return true;
   }
-  const user = await User.findById(userId).select("user_id");
-  return Boolean(user && club.clubadmin_id === user.user_id);
+  const user = await User.findById(userId).select("user_id role");
+  if (!user) return false;
+  if (user.role === "Uni Admin") return true;
+  return Boolean(club.clubadmin_id === user.user_id);
+};
+
+/** GET: http://localhost:4000/api/clubs/admins/search?q=bob&onlyAdmins=false
+ * @headers: { "Authorization": "Bearer <uniAdminAccessToken>" }
+ * Search members and admins so Uni Admin can change a club's single Club Admin.
+ * Annotates candidates with any club they already manage (one club per Club Admin).
+ */
+export const searchClubAdminCandidates = async (req, res) => {
+  try {
+    const q = String(req.query.q || "").trim();
+    const onlyAdmins = String(req.query.onlyAdmins || "").toLowerCase() === "true";
+
+    const filter = onlyAdmins
+      ? { role: "Club Admin" }
+      : { role: { $ne: "Uni Admin" } };
+
+    if (q) {
+      const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const regex = new RegExp(escaped, "i");
+      filter.$or = [
+        { firstName: regex },
+        { lastName: regex },
+        { email: regex },
+        { user_id: regex },
+      ];
+    }
+
+    const users = await User.find(filter)
+      .select("user_id firstName lastName email role academicYear createdAt")
+      .sort({ role: 1, firstName: 1 })
+      .limit(25)
+      .lean();
+
+    const userIds = users.map((u) => u.user_id).filter(Boolean);
+    const mongoIds = users.map((u) => u._id).filter(Boolean);
+
+    const managedClubs =
+      userIds.length > 0 || mongoIds.length > 0
+        ? await Club.find({
+            $or: [
+              ...(userIds.length > 0 ? [{ clubadmin_id: { $in: userIds } }] : []),
+              ...(mongoIds.length > 0 ? [{ createdBy: { $in: mongoIds } }] : []),
+            ],
+          })
+            .select("_id club_id club_name clubadmin_id createdBy")
+            .lean()
+        : [];
+
+    const clubByAdminKey = new Map();
+    for (const c of managedClubs) {
+      if (c.clubadmin_id) {
+        clubByAdminKey.set(c.clubadmin_id, {
+          _id: c._id,
+          club_id: c.club_id,
+          club_name: c.club_name,
+        });
+      }
+      if (c.createdBy) {
+        clubByAdminKey.set(String(c.createdBy), {
+          _id: c._id,
+          club_id: c.club_id,
+          club_name: c.club_name,
+        });
+      }
+    }
+
+    const enrichedUsers = users.map((u) => ({
+      ...u,
+      managedClub:
+        clubByAdminKey.get(u.user_id) || clubByAdminKey.get(String(u._id)) || null,
+    }));
+
+    // Put Club Admin accounts first, then sort alphabetically
+    enrichedUsers.sort((a, b) => {
+      if (a.role === "Club Admin" && b.role !== "Club Admin") return -1;
+      if (a.role !== "Club Admin" && b.role === "Club Admin") return 1;
+      return String(a.firstName || "").localeCompare(String(b.firstName || ""));
+    });
+
+    res.status(200).json({
+      success: true,
+      data: enrichedUsers,
+    });
+  } catch (error) {
+    console.error("Error searching club admin candidates:", error);
+    res.status(500).json({
+      success: false,
+      message: "Server error",
+      error: error.message,
+    });
+  }
+};
+
+/** PATCH: http://localhost:4000/api/clubs/:id/assign-admin
+ * @headers: { "Authorization": "Bearer <uniAdminAccessToken>" }
+ * @param: { "userId": "<userMongoId_or_user_id_or_email>" }
+ * Enforces 1 Club Admin per club and prevents assigning a user who already manages another club.
+ */
+export const assignClubAdmin = async (req, res) => {
+  try {
+    const club = await findClubByIdentifier(req.params.id);
+    if (!club) {
+      return res.status(404).json({
+        success: false,
+        message: "Club not found",
+      });
+    }
+
+    const identifier = req.body?.userId || req.body?.user_id || req.body?.email;
+    if (!identifier) {
+      return res.status(400).json({
+        success: false,
+        message: "Target user ID or email is required",
+      });
+    }
+
+    const userQuery = mongoose.Types.ObjectId.isValid(identifier)
+      ? { _id: identifier }
+      : { $or: [{ user_id: identifier }, { email: String(identifier).trim().toLowerCase() }] };
+
+    const targetUser = await User.findOne(userQuery);
+    if (!targetUser) {
+      return res.status(404).json({
+        success: false,
+        message: "User not found",
+      });
+    }
+
+    if (targetUser.role === "Uni Admin") {
+      return res.status(400).json({
+        success: false,
+        message: "University Admin cannot be assigned as a Club Admin",
+      });
+    }
+
+    // Prevent assigning a user who already manages another club
+    const existingManagedClub = await Club.findOne({
+      _id: { $ne: club._id },
+      $or: [
+        ...(targetUser.user_id ? [{ clubadmin_id: targetUser.user_id }] : []),
+        { createdBy: targetUser._id },
+      ],
+    })
+      .select("_id club_id club_name")
+      .lean();
+
+    if (existingManagedClub) {
+      return res.status(400).json({
+        success: false,
+        message: `${targetUser.firstName} ${targetUser.lastName} already manages ${existingManagedClub.club_name} and cannot be added as Club Admin to another club.`,
+      });
+    }
+
+    const previousAdminCustomId = club.clubadmin_id;
+    const previousCreatorId = club.createdBy;
+
+    if (targetUser.role !== "Club Admin") {
+      targetUser.role = "Club Admin";
+    }
+    if (!targetUser.clubs.some((cid) => String(cid) === String(club._id))) {
+      targetUser.clubs.push(club._id);
+    }
+    await targetUser.save();
+
+    club.clubadmin_id = targetUser.user_id;
+    club.createdBy = targetUser._id;
+
+    let membership = await Membership.findOne({
+      user_id: targetUser._id,
+      club_id: club._id,
+    });
+
+    if (!membership) {
+      const membershipId = await getNextSequence("membership_id", "MEM");
+      membership = await Membership.create({
+        membership_id: membershipId,
+        user_id: targetUser._id,
+        club_id: club._id,
+        club_role: "President",
+      });
+      if (!club.membership.some((mid) => String(mid) === String(membership._id))) {
+        club.membership.push(membership._id);
+      }
+    }
+
+    await club.save();
+
+    // Downgrade the replaced Club Admin if they no longer manage any other club
+    let replacedAdminUserId = null;
+    if (
+      (previousAdminCustomId && previousAdminCustomId !== targetUser.user_id) ||
+      (previousCreatorId && String(previousCreatorId) !== String(targetUser._id))
+    ) {
+      const prevQuery = [];
+      if (previousAdminCustomId && previousAdminCustomId !== targetUser.user_id) {
+        prevQuery.push({ user_id: previousAdminCustomId });
+      }
+      if (previousCreatorId && String(previousCreatorId) !== String(targetUser._id)) {
+        prevQuery.push({ _id: previousCreatorId });
+      }
+
+      const prevAdminUser =
+        prevQuery.length > 0 ? await User.findOne({ $or: prevQuery }) : null;
+
+      if (prevAdminUser) {
+        replacedAdminUserId = prevAdminUser._id;
+        const stillManagesOther = await Club.exists({
+          _id: { $ne: club._id },
+          $or: [
+            ...(prevAdminUser.user_id ? [{ clubadmin_id: prevAdminUser.user_id }] : []),
+            { createdBy: prevAdminUser._id },
+          ],
+        });
+
+        if (!stillManagesOther && prevAdminUser.role === "Club Admin") {
+          prevAdminUser.role = "Club Member";
+          await prevAdminUser.save();
+        }
+
+        await Membership.updateOne(
+          { user_id: prevAdminUser._id, club_id: club._id, club_role: "President" },
+          { $set: { club_role: "Member" } }
+        );
+      }
+    }
+
+    const clubGamification = await recalculateClubGamification(club._id);
+
+    const populatedMembership = await Membership.findById(membership._id).populate(
+      "user_id",
+      "user_id firstName lastName email academicYear role xp tier createdAt"
+    );
+
+    res.status(200).json({
+      success: true,
+      message: `${targetUser.firstName} ${targetUser.lastName} is now the Club Admin for ${club.club_name}`,
+      data: {
+        clubadmin_id: club.clubadmin_id,
+        createdBy: club.createdBy,
+        replacedAdminUserId,
+        adminUser: {
+          _id: targetUser._id,
+          user_id: targetUser.user_id,
+          firstName: targetUser.firstName,
+          lastName: targetUser.lastName,
+          email: targetUser.email,
+          role: targetUser.role,
+        },
+        membership: populatedMembership,
+        clubGamification,
+      },
+    });
+  } catch (error) {
+    console.error("Error assigning club admin:", error);
+    res.status(500).json({
+      success: false,
+      message: "Server error",
+      error: error.message,
+    });
+  }
 };
 
 /** POST: http://localhost:4000/api/clubs

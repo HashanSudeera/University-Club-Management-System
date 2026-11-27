@@ -34,6 +34,8 @@ import { useAuth } from '../context/AuthContext';
 
 const API_BASE_URL = 'http://localhost:4000';
 
+const ROLE_SORT_ORDER = ['member', 'secretary', 'treasure', 'president', 'club admin'];
+
 // Roles allowed to see the Edit Mode switch
 const ADMIN_ROLES = ['ADMIN', 'Club Admin', 'PRESIDENT', 'OWNER'];
 
@@ -226,9 +228,13 @@ function ClubPage() {
     }
   }, [id, token]);
 
-  // Determine if the current user is the club owner or assigned Club Admin
+  // Determine if the current user is a Uni Admin, the club owner, or assigned Club Admin
   const isClubAdmin = useMemo(() => {
     if (!club || !currentUser) return false;
+
+    if (currentUser.role === 'Uni Admin') {
+      return true;
+    }
 
     const currentUserId = currentUser._id || currentUser.id || currentUser.userId;
 
@@ -707,7 +713,6 @@ function ClubPage() {
   const activities = [...(club.club_post || [])].sort(
     (a, b) => new Date(b.publish_date || b.createdAt || 0) - new Date(a.publish_date || a.createdAt || 0)
   );
-  const members = club.membership || [];
   const isClubOwnerMember = (member) => {
     if (!club || !member) return false;
     const rawUser = member.user_id || member.user || member.userId;
@@ -723,6 +728,16 @@ function ClubPage() {
     }
     return false;
   };
+  const getMemberRoleRank = (member) => {
+    if (isClubOwnerMember(member)) return ROLE_SORT_ORDER.length - 1;
+    const rawRole = String(member?.club_role || member?.role || 'Member').trim().toLowerCase();
+    return ROLE_SORT_ORDER.indexOf(rawRole);
+  };
+  const members = [...(club.membership || [])].sort((a, b) => {
+    const roleDiff = getMemberRoleRank(b) - getMemberRoleRank(a);
+    if (roleDiff !== 0) return roleDiff;
+    return new Date(b.join_date || 0) - new Date(a.join_date || 0);
+  });
   const sectionOrder = normalizeSectionOrder(club.section_order);
   const isCustomLayout = sectionOrder.some((key, idx) => key !== DEFAULT_SECTION_ORDER[idx]);
 
@@ -1486,12 +1501,14 @@ function ClubPage() {
 
           {/* Footer */}
           <div className="mt-4 pt-3.5 border-t border-gray-100 flex items-center justify-between">
-            {canEdit ? (
+            {canEdit || currentUser?.role === 'Uni Admin' ? (
               <Link
                 to={`/clubmembermanage/${club._id}`}
                 className="text-xs font-semibold text-blue-600 hover:underline"
               >
-                View Full Roster ({members.length})
+                {currentUser?.role === 'Uni Admin'
+                  ? `Manage Members & Admin (${members.length})`
+                  : `View Full Roster (${members.length})`}
               </Link>
             ) : (
               <span className="text-xs text-gray-400">

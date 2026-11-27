@@ -9,10 +9,12 @@ import {
   UserMinus,
   Award,
   Link2,
+  UserPlus,
+  ShieldCheck,
 } from 'lucide-react';
 import TopNav from '../components/Dashboard/TopNavbar';
 import SideBar from '../components/Dashboard/ClubmanageSide';
-import { TierBadge, GlobalRankStatsBar } from '../components/MemberTierCard';
+import { TierBadge } from '../components/MemberTierCard';
 import { useAuth } from '../context/AuthContext';
 
 const API_BASE_URL = 'http://localhost:4000';
@@ -44,15 +46,23 @@ export default function ClubMemberManage() {
   const token = auth?.accessToken || localStorage.getItem('token');
   const currentUserId = auth?.user?.id || auth?.user?._id;
   const adminUserId = auth?.user?.user_id;
+  const isUniAdmin = (auth?.role || auth?.user?.role) === 'Uni Admin';
 
   const [club, setClub] = useState(null);
-  const [rankStats, setRankStats] = useState(null);
   const [members, setMembers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
+  // Uni Admin: Search & Add Club Admin modal states
+  const [showAddAdminModal, setShowAddAdminModal] = useState(false);
+  const [adminSearchQuery, setAdminSearchQuery] = useState('');
+  const [onlyClubAdmins, setOnlyClubAdmins] = useState(false);
+  const [adminCandidates, setAdminCandidates] = useState([]);
+  const [searchingAdmins, setSearchingAdmins] = useState(false);
+  const [assigningAdminId, setAssigningAdminId] = useState(null);
+
   const [searchTerm, setSearchTerm] = useState('');
-  const [sortBy, setSortBy] = useState('newest'); // newest | name | role
+  const [sortBy, setSortBy] = useState('role'); // role | newest | name
   const [selectedIds, setSelectedIds] = useState([]);
 
   // Promote modal state
@@ -95,12 +105,6 @@ export default function ClubMemberManage() {
 
         setClub(fetchedClub);
         setMembers(fetchedClub.membership || []);
-        axios
-          .get(`${API_BASE_URL}/api/auth/rank-stats`)
-          .then((statsRes) => {
-            if (statsRes?.data?.data) setRankStats(statsRes.data.data);
-          })
-          .catch(() => {});
       } catch (err) {
         const msg = err.response?.data?.message || 'Failed to load club members.';
         setError(msg);
@@ -135,7 +139,9 @@ export default function ClubMemberManage() {
         return nameA.localeCompare(nameB);
       }
       if (sortBy === 'role') {
-        return CLUB_ROLES.indexOf(b.club_role) - CLUB_ROLES.indexOf(a.club_role);
+        const roleDiff = CLUB_ROLES.indexOf(b.club_role) - CLUB_ROLES.indexOf(a.club_role);
+        if (roleDiff !== 0) return roleDiff;
+        return new Date(b.join_date || 0) - new Date(a.join_date || 0);
       }
       return new Date(b.join_date || 0) - new Date(a.join_date || 0);
     });
@@ -242,6 +248,124 @@ export default function ClubMemberManage() {
     navigate(-1);
   };
 
+  useEffect(() => {
+    if (!showAddAdminModal || !isUniAdmin || !token) return;
+
+    let ignore = false;
+    const timer = setTimeout(async () => {
+      try {
+        setSearchingAdmins(true);
+        const res = await axios.get(`${API_BASE_URL}/api/clubs/admins/search`, {
+          params: {
+            q: adminSearchQuery.trim() || undefined,
+            onlyAdmins: onlyClubAdmins ? 'true' : 'false',
+          },
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (!ignore) {
+          setAdminCandidates(res.data?.data || []);
+        }
+      } catch (err) {
+        if (!ignore) {
+          toast.error(err.response?.data?.message || 'Failed to search club admins.');
+        }
+      } finally {
+        if (!ignore) {
+          setSearchingAdmins(false);
+        }
+      }
+    }, 220);
+
+    return () => {
+      ignore = true;
+      clearTimeout(timer);
+    };
+  }, [showAddAdminModal, isUniAdmin, token, adminSearchQuery, onlyClubAdmins]);
+
+  const handleAssignClubAdmin = async (candidate) => {
+    if (!club || !candidate?._id || !token || assigningAdminId) return;
+
+    try {
+      setAssigningAdminId(candidate._id);
+      const res = await axios.patch(
+        `${API_BASE_URL}/api/clubs/${club._id}/assign-admin`,
+        { userId: candidate._id },
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+
+      const resultData = res.data?.data;
+      if (resultData?.clubadmin_id || resultData?.createdBy) {
+        setClub((prev) =>
+          prev
+            ? {
+                ...prev,
+                ...(resultData.clubadmin_id && { clubadmin_id: resultData.clubadmin_id }),
+                ...(resultData.createdBy && { createdBy: resultData.createdBy }),
+              }
+            : prev
+        );
+      }
+      if (resultData?.membership) {
+        const addedMem = resultData.membership;
+        const replacedId = resultData.replacedAdminUserId;
+        setMembers((prev) => {
+          const updatedPrev = prev.map((m) => {
+            const mUid = typeof m.user_id === 'object' ? m.user_id?._id : m.user_id;
+            if (replacedId && mUid && String(mUid) === String(replacedId)) {
+              return {
+                ...m,
+                club_role: m.club_role === 'President' ? 'Member' : m.club_role,
+                user_id:
+                  typeof m.user_id === 'object'
+                    ? { ...m.user_id, role: 'Club Member' }
+                    : m.user_id,
+              };
+            }
+            return m;
+          });
+
+          const exists = updatedPrev.some(
+            (m) =>
+              m._id === addedMem._id ||
+              String(typeof m.user_id === 'object' ? m.user_id?._id : m.user_id) ===
+                String(candidate._id)
+          );
+          if (exists) {
+            return updatedPrev.map((m) =>
+              m._id === addedMem._id ||
+              String(typeof m.user_id === 'object' ? m.user_id?._id : m.user_id) ===
+                String(candidate._id)
+                ? addedMem
+                : m
+            );
+          }
+          return [addedMem, ...updatedPrev];
+        });
+      }
+
+      toast.success(res.data?.message || 'Club Admin changed successfully!');
+      setShowAddAdminModal(false);
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to assign Club Admin.');
+    } finally {
+      setAssigningAdminId(null);
+    }
+  };
+
+  const currentAssignedAdmin = useMemo(() => {
+    if (!club?.clubadmin_id) return null;
+    const matchedMem = members.find((m) => {
+      const u = typeof m.user_id === 'object' ? m.user_id : null;
+      return u?.user_id && u.user_id === club.clubadmin_id;
+    });
+    const userObj = matchedMem && typeof matchedMem.user_id === 'object' ? matchedMem.user_id : null;
+    return {
+      user_id: club.clubadmin_id,
+      name: userObj ? `${userObj.firstName || ''} ${userObj.lastName || ''}`.trim() : null,
+      email: userObj?.email || null,
+    };
+  }, [club, members]);
+
   return (
     <div className="min-h-screen bg-grey-50 font-sans text-blue-900 flex flex-col">
       <Toaster position="top-right" reverseOrder={false} />
@@ -281,7 +405,7 @@ export default function ClubMemberManage() {
                   Club Members — {club.club_name}
                 </h2>
 
-                <div className="flex items-center justify-between mb-6 pb-6 border-b border-grey-200">
+                <div className="flex flex-wrap items-center justify-between gap-4 mb-6 pb-6 border-b border-grey-200">
                   <div className="max-w-2xl">
                     <p className="text-regular-body text-grey-300">
                       Manage enrolled members for your club. Promote members to leadership roles (Secretary, Treasure, President) or remove members from the roster.
@@ -289,8 +413,42 @@ export default function ClubMemberManage() {
                   </div>
                 </div>
 
-                {rankStats && (
-                  <GlobalRankStatsBar rankStats={rankStats} compact={true} className="mb-5" />
+                {/* Assigned Club Admin Banner */}
+                {currentAssignedAdmin && (
+                  <div className="mb-5 bg-white border border-blue-200 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-xs">
+                    <div className="flex items-center gap-3">
+                      <div className="w-9 h-9 rounded-lg bg-[#0b1b32] text-white flex items-center justify-center shrink-0">
+                        <ShieldCheck size={18} />
+                      </div>
+                      <div>
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400">
+                          Assigned Club Admin
+                        </p>
+                        <p className="text-sm font-bold text-[#0b1b32]">
+                          {currentAssignedAdmin.name || 'Club Admin'}{' '}
+                          <span className="text-xs font-semibold text-blue-600">
+                            ({currentAssignedAdmin.user_id})
+                          </span>
+                        </p>
+                        {currentAssignedAdmin.email && (
+                          <p className="text-xs text-gray-500">{currentAssignedAdmin.email}</p>
+                        )}
+                      </div>
+                    </div>
+
+                    {isUniAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAdminSearchQuery('');
+                          setShowAddAdminModal(true);
+                        }}
+                        className="text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 px-3 py-1.5 rounded-lg transition-colors cursor-pointer"
+                      >
+                        Change / Search Admin
+                      </button>
+                    )}
+                  </div>
                 )}
 
                 {/* Table Toolbar */}
@@ -426,18 +584,10 @@ export default function ClubMemberManage() {
                                         <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
                                           Club Admin
                                         </span>
-                                      ) : (
-                                        <TierBadge
-                                          tier={userObj.tier || member.tier}
-                                          xp={userObj.xp ?? member.xp}
-                                          showXp={true}
-                                          scope="global"
-                                        />
-                                      )}
+                                      ) : <span></span>}
                                     </div>
                                     <div className="text-caption text-grey-300">
                                       {userObj.email || userObj.user_id || ''}
-                                      {` • ${member.xp ?? 0} XP in this club`}
                                     </div>
                                   </div>
                                 </div>
@@ -631,7 +781,158 @@ export default function ClubMemberManage() {
                 disabled={isKicking}
                 className="px-4 py-2 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 disabled:opacity-50 rounded-lg cursor-pointer"
               >
-                {isKicking ? 'Removing...' : kickingTarget.bulk ? 'Remove Members' : 'Kick Member'}
+                {kickingTarget.bulk ? 'Remove Members' : 'Kick Member'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* University Admin: Search & Add Club Admin Modal */}
+      {isUniAdmin && showAddAdminModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="assign-admin-modal-title"
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <ShieldCheck size={20} className="text-[#0b1b32]" />
+                <h3 id="assign-admin-modal-title" className="text-lg font-bold text-[#0b1b32]">
+                  {currentAssignedAdmin ? 'Change Club Admin' : 'Assign Club Admin'} — {club.club_name}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAddAdminModal(false)}
+                className="text-gray-400 hover:text-gray-600 cursor-pointer p-1"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            {/* Search & Filter Controls */}
+            <div className="flex flex-col sm:flex-row gap-2.5">
+              <div className="relative flex-1">
+                <Search
+                  size={15}
+                  className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
+                />
+                <input
+                  type="text"
+                  autoFocus
+                  value={adminSearchQuery}
+                  onChange={(e) => setAdminSearchQuery(e.target.value)}
+                  placeholder="Search member or admin by name, email, or ID..."
+                  className="w-full pl-9 pr-3 py-2.5 border border-gray-200 rounded-xl text-xs text-[#0b1b32] placeholder-gray-400 focus:outline-none focus:border-[#0b1b32]"
+                />
+              </div>
+
+              <label className="inline-flex items-center gap-2 px-3 py-2 bg-[#f8fafc] border border-gray-200 rounded-xl text-xs font-semibold text-[#0b1b32] cursor-pointer shrink-0 select-none">
+                <input
+                  type="checkbox"
+                  checked={onlyClubAdmins}
+                  onChange={(e) => setOnlyClubAdmins(e.target.checked)}
+                  className="rounded border-gray-300"
+                />
+                Club Admins only
+              </label>
+            </div>
+
+            {/* Search Results */}
+            <div className="max-h-72 overflow-y-auto divide-y divide-gray-100 border border-gray-100 rounded-xl">
+              {searchingAdmins ? (
+                <p className="p-6 text-center text-xs font-semibold text-gray-400 animate-pulse">
+                  Searching users...
+                </p>
+              ) : adminCandidates.length === 0 ? (
+                <p className="p-6 text-center text-xs text-gray-400">
+                  No matching users found. Try a different name, email, or ID.
+                </p>
+              ) : (
+                adminCandidates.map((candidate) => {
+                  const candidateName =
+                    `${candidate.firstName || ''} ${candidate.lastName || ''}`.trim() || 'User';
+                  const isCurrentClubAdmin =
+                    club?.clubadmin_id && candidate.user_id === club.clubadmin_id;
+                  const hasOtherClub =
+                    candidate.managedClub &&
+                    String(candidate.managedClub._id) !== String(club._id);
+                  const isAssigning = assigningAdminId === candidate._id;
+                  const isBlocked = isCurrentClubAdmin || hasOtherClub;
+
+                  return (
+                    <div
+                      key={candidate._id}
+                      className="p-3 flex items-center justify-between gap-3 hover:bg-slate-50 transition-colors"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-9 h-9 rounded-full bg-blue-100 text-blue-800 flex items-center justify-center text-xs font-bold shrink-0">
+                          {getInitials(candidate.firstName, candidate.lastName)}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <p className="text-sm font-bold text-[#0b1b32] truncate">
+                              {candidateName}
+                            </p>
+                            <span
+                              className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                                candidate.role === 'Club Admin'
+                                  ? 'bg-amber-100 text-amber-800'
+                                  : 'bg-gray-100 text-gray-600'
+                              }`}
+                            >
+                              {candidate.role}
+                            </span>
+                          </div>
+                          <p className="text-xs text-gray-400 truncate">{candidate.email}</p>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={isBlocked || Boolean(assigningAdminId)}
+                        title={
+                          hasOtherClub
+                            ? `Already manages ${candidate.managedClub.club_name}`
+                            : isCurrentClubAdmin
+                              ? 'Currently assigned as Club Admin for this club'
+                              : 'Set as Club Admin'
+                        }
+                        onClick={() => handleAssignClubAdmin(candidate)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors shrink-0 ${
+                          isCurrentClubAdmin
+                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 cursor-default'
+                            : hasOtherClub
+                              ? 'bg-red-50 text-red-600 border border-red-200 cursor-not-allowed'
+                              : 'bg-[#0b1b32] hover:bg-slate-800 text-white cursor-pointer disabled:opacity-50'
+                        }`}
+                      >
+                        {isAssigning
+                          ? 'Updating...'
+                          : isCurrentClubAdmin
+                            ? 'Current Admin'
+                            : hasOtherClub
+                              ? 'Has Club'
+                              : currentAssignedAdmin
+                                ? 'Change Admin'
+                                : 'Set Admin'}
+                      </button>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            <div className="flex justify-end pt-1">
+              <button
+                type="button"
+                onClick={() => setShowAddAdminModal(false)}
+                className="px-4 py-2 text-xs font-semibold text-gray-600 bg-gray-100 hover:bg-gray-200 rounded-lg cursor-pointer"
+              >
+                Close
               </button>
             </div>
           </div>

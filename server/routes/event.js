@@ -18,7 +18,7 @@ router.get("/", getAllEvents);
 router.get("/:id", getEventById);
 
 // Protected routes (user must be logged in with verifyToken)
-router.post("/create", verifyToken, verifyRole("Club Admin"), createEvent);
+router.post("/create", verifyToken, verifyRole("Club Admin", "Uni Admin"), createEvent);
 router.post("/:eventId/register", verifyToken, registerForEvent);
 router.post("/:eventId/attend", verifyToken, markEventAttendance);
 router.post("/:eventId/feedback", verifyToken, submitEventFeedback);
