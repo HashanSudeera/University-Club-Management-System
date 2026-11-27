@@ -1,9 +1,17 @@
 import express from "express";
-import {registerForEvent,getEventParticipants} from "../controllers/eventRegisterController.js";
-import {verifyToken,verifyRole} from "../middleware/authMiddleware.js";  //login requires
+import {
+  registerForEvent,
+  getEventParticipants,
+  getMyRegistrations,
+  cancelRegistration,
+} from "../controllers/eventRegisterController.js";
+import { verifyToken, verifyRole } from "../middleware/authMiddleware.js";
 
-const router= express.Router();
-router.post("/register",verifyToken,registerForEvent);
+const router = express.Router();
+
+router.post("/register", verifyToken, registerForEvent);
+router.get("/my", verifyToken, getMyRegistrations);
+router.delete("/:regId", verifyToken, cancelRegistration);
 router.get("/event/:eventId", verifyToken, verifyRole("Club Admin"), getEventParticipants);
 
 export default router;

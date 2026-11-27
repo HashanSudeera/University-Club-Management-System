@@ -32,6 +32,14 @@ const EventSchema = new mongoose.Schema({
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
   },
+    custom_fields: [
+    {
+      label: { type: String, required: true }, // e.g. "T-Shirt Size"
+      fieldType: { type: String, default: "text" }, // "text" or "select"
+      options: [String], // e.g. ["S", "M", "L", "XL"]
+      required: { type: Boolean, default: false }
+    }
+  ],
   participants:[{ 
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User' 

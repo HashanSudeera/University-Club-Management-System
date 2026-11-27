@@ -105,13 +105,6 @@ const SideNavbar = () => {
           </span>
         </NavLink>
 
-        <NavLink to="/my-registrations" className={getLinkClassName}>
-          <Ticket size={20} className="shrink-0" />
-          <span className={`text-[10px] md:text-large-body whitespace-nowrap ${!isSidebarOpen && 'md:hidden'}`}>
-            <span className="md:hidden">Passes</span>
-            <span className="hidden md:inline">My Registrations</span>
-          </span>
-        </NavLink>
         
       </nav>
     </aside>
