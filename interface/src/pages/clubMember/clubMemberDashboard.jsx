@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { Image as ImageIcon, Calendar as CalendarIcon, Clock } from 'lucide-react';
+import { Image as ImageIcon, Calendar as CalendarIcon, Clock, Users } from 'lucide-react';
 import { useNavigate, Link } from "react-router-dom";
 import axios from "axios";
+import { useAuth } from "../../context/AuthContext.jsx";
 
 // Import components
 import TopNavbar from '../../components/Dashboard/TopNavbar.jsx';
@@ -10,37 +11,61 @@ import SmallFullCalendar from '../../components/Dashboard/SmallCalendar.jsx';
 
 const ClubMemberDashboard = () => {
   const navigate = useNavigate();
+  const { auth } = useAuth();
 
-  // State for real events from database
+  // State for real joined clubs and events
+  const [joinedClubs, setJoinedClubs] = useState([]);
+  const [loadingClubs, setLoadingClubs] = useState(true);
   const [events, setEvents] = useState([]);
   const [loadingEvents, setLoadingEvents] = useState(true);
 
-  // Mock data for clubs
-  const clubs = Array(5).fill({
-    name: 'Club name',
-    description: 'This is a club description',
-    category: 'Sport',
-  });
-
-  // Fetch live events for mini calendar and upcoming events widget
+  // 1. Fetch member's joined clubs & their specific upcoming events
   useEffect(() => {
-    const fetchLiveEvents = async () => {
+    const fetchMemberDashboard = async () => {
+      if (!auth?.accessToken) return;
+
       try {
-        const res = await axios.get("http://localhost:4000/api/events");
-        if (res.data?.success) {
-          setEvents(res.data.data || []);
-        }
+        // Fetch joined clubs
+        const clubRes = await axios.get("http://localhost:4000/api/clubs/my-clubs", {
+          headers: { Authorization: `Bearer ${auth.accessToken}` },
+          withCredentials: true,
+        });
+        const myClubs = clubRes.data?.data || [];
+        setJoinedClubs(myClubs);
+
+        // Fetch events and filter for joined clubs only
+        const eventRes = await axios.get("http://localhost:4000/api/events");
+        const allEvents = eventRes.data?.data || [];
+
+        const myClubIds = myClubs.map((c) => c.club_id);
+        const myClubMongoIds = myClubs.map((c) => c._id?.toString());
+
+        // Keep events only if they belong to joined clubs OR if student registered for it
+        const memberEvents = allEvents.filter((ev) => {
+          const isClubEvent =
+            (ev.club_id && myClubIds.includes(ev.club_id)) ||
+            (ev.club_id && myClubMongoIds.includes(String(ev.club_id)));
+
+          const isRegistered = ev.participants?.some(
+            (p) => (p._id || p)?.toString() === auth.user?.id
+          );
+
+          return isClubEvent || isRegistered;
+        });
+
+        setEvents(memberEvents);
       } catch (err) {
-        console.error("Error fetching events for member calendar:", err);
+        console.error("Error loading member dashboard data:", err);
       } finally {
+        setLoadingClubs(false);
         setLoadingEvents(false);
       }
     };
 
-    fetchLiveEvents();
-  }, []);
+    fetchMemberDashboard();
+  }, [auth]);
 
-  // Format real events for SmallFullCalendar indicator dots
+  // Format events for SmallFullCalendar indicator dots
   const calendarEvents = events.map((event) => {
     let dateStr = '';
     if (event.date) {
@@ -55,7 +80,7 @@ const ClubMemberDashboard = () => {
     };
   });
 
-  // Sort upcoming events: future events first, then recent events
+  // Sort upcoming events: future events first
   const now = new Date();
   now.setHours(0, 0, 0, 0);
 
@@ -69,7 +94,7 @@ const ClubMemberDashboard = () => {
 
   const displayUpcoming = [...upcomingOnly, ...recentPast].slice(0, 4);
 
-  // Helper to format month, day, and time
+  // Helper to format date and time
   const formatEventDate = (dateString) => {
     if (!dateString) return { month: 'TBD', date: '--', time: 'Time TBA' };
     const d = new Date(dateString);
@@ -96,46 +121,72 @@ const ClubMemberDashboard = () => {
           
           {/* Main Content Area */}
           <main className="flex-1 p-4 md:p-6 lg:p-8 order-1">
-            <div className="max-w-5xl mx-auto">
+            <div className="max-w-5xl mx-auto space-y-6">
               
               {/* Mobile-Only Welcome Greeting */}
               <div className="block md:hidden mb-4">
                 <h1 className="text-xl font-bold text-blue-900">
-                  Welcome to <span className="text-blue-600">Dashboard</span> 👋
+                  Welcome to <span className="text-blue-600">{auth?.user?.firstName || 'Dashboard'}</span> 👋
                 </h1>
                 <p className="text-xs text-blue-400 mt-0.5">Here is what's happening with your clubs today.</p>
               </div>
 
-              {/* Joined Clubs Header */}
-              <div className="border-b-2 border-blue-600 mb-6 pb-2">
-                <h2 className="text-2xl md:text-3xl font-bold text-blue-600">Joined Clubs</h2>
-              </div>
-              
-              {/* Clubs Grid */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6">
-                {clubs.map((club, index) => (
-                  <Link to='/club' key={index}>
-                    <div className="rounded-xl overflow-hidden shadow-sm flex flex-col bg-white">
-                      <div className="h-40 md:h-48 bg-blue-200 flex items-center justify-center">
-                        <ImageIcon size={56} className="text-blue-300 md:w-16 md:h-16" strokeWidth={1.5} />
-                      </div>
-                      <div className="bg-blue-600 p-4 flex justify-between items-center min-h-[5rem]">
-                        <div className="pr-2">
-                          <h3 className="text-white text-lg font-semibold leading-tight">{club.name}</h3>
-                          <p className="text-blue-100 text-sm md:text-base line-clamp-1">{club.description}</p>
+              {/* Joined Clubs Section */}
+              <div className="bg-blue-50/60 border border-blue-200/80 rounded-2xl p-4 md:p-6 shadow-sm">
+                <div className="border-b-2 border-blue-600 mb-6 pb-2 flex justify-between items-center">
+                  <h2 className="text-2xl md:text-3xl font-bold text-blue-600">Joined Clubs</h2>
+                  <span className="text-xs font-semibold text-blue-900 bg-blue-100 px-3 py-1 rounded-full">
+                    {joinedClubs.length} Active
+                  </span>
+                </div>
+                
+                {loadingClubs ? (
+                  <div className="py-12 text-center text-blue-500 font-semibold animate-pulse text-sm">
+                    Loading your joined clubs...
+                  </div>
+                ) : joinedClubs.length === 0 ? (
+                  <div className="bg-white rounded-xl p-8 border border-blue-100 text-center">
+                    <Users size={36} className="text-blue-300 mx-auto mb-2" />
+                    <h3 className="font-bold text-base text-blue-900">No Joined Clubs Yet</h3>
+                    <p className="text-xs text-gray-500 mt-1 max-w-sm mx-auto">
+                      You haven't joined any clubs yet. Explore clubs across the university and join to see their events here.
+                    </p>
+                    <Link to="/explore" className="mt-4 inline-block bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold px-4 py-2 rounded-lg transition-colors shadow-sm">
+                      Explore Clubs
+                    </Link>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6">
+                    {joinedClubs.map((club) => (
+                      <Link to="/club" key={club._id}>
+                        <div className="rounded-xl overflow-hidden shadow-sm hover:shadow-md transition-shadow flex flex-col bg-white border border-blue-100">
+                          <div className="h-40 md:h-48 bg-blue-200 flex items-center justify-center overflow-hidden">
+                            {club.logo_path || club.banner_path ? (
+                              <img src={club.logo_path || club.banner_path} alt={club.club_name} className="w-full h-full object-cover" />
+                            ) : (
+                              <ImageIcon size={56} className="text-blue-300 md:w-16 md:h-16" strokeWidth={1.5} />
+                            )}
+                          </div>
+                          <div className="bg-blue-600 p-4 flex justify-between items-center min-h-[5rem]">
+                            <div className="pr-2">
+                              <h3 className="text-white text-lg font-semibold leading-tight">{club.club_name}</h3>
+                              <p className="text-blue-100 text-sm line-clamp-1 mt-0.5">{club.description || 'No description provided.'}</p>
+                            </div>
+                            <span className="bg-yellow-500 text-blue-900 px-3.5 py-1 rounded text-xs font-bold shrink-0">
+                              {club.category}
+                            </span>
+                          </div>
                         </div>
-                        <span className="bg-yellow-500 text-blue-900 px-4 py-1 rounded text-xs md:text-sm font-semibold shrink-0">
-                          {club.category}
-                        </span>
-                      </div>
-                    </div>
-                  </Link>
-                ))}
+                      </Link>
+                    ))}
+                  </div>
+                )}
               </div>
+
             </div>
           </main>
 
-          {/* Right Sidebar: Dynamic Mini Calendar & Upcoming Events */}
+          {/* Right Sidebar: Joined Club Events Only */}
           <aside className="w-full lg:w-[380px] bg-blue-50 shrink-0 p-4 md:p-6 lg:border-l border-t lg:border-t-0 border-blue-100/80 space-y-6 order-2">
             
             {/* FullCalendar Mini Widget */}
@@ -160,7 +211,7 @@ const ClubMemberDashboard = () => {
                   </div>
                 ) : displayUpcoming.length === 0 ? (
                   <div className="py-6 text-center text-xs text-gray-400 font-medium">
-                    No upcoming events scheduled yet.
+                    No upcoming events from your joined clubs.
                   </div>
                 ) : (
                   displayUpcoming.map((event) => {

@@ -51,24 +51,47 @@ const ClubAdminDashboard = () => {
     fetchCreatedClub();
   }, [auth?.user?.user_id]);
 
-  // 2. Fetch live events for mini calendar and upcoming events widget
+    // Fetch clubs and events filtered specifically to admin's clubs
   useEffect(() => {
-    const fetchLiveEvents = async () => {
+    const fetchDashboardData = async () => {
+      if (!auth?.accessToken) return;
+
       try {
-        const res = await axios.get("http://localhost:4000/api/events");
-        if (res.data?.success) {
-          setEvents(res.data.data || []);
-        }
+        // 1. Fetch admin's joined/managed clubs
+        const clubRes = await axios.get("http://localhost:4000/api/clubs/my-clubs", {
+          headers: { Authorization: `Bearer ${auth.accessToken}` },
+          withCredentials: true,
+        });
+        const myClubs = clubRes.data?.data || [];
+
+        // 2. Fetch all events and filter for admin's clubs only
+        const eventRes = await axios.get("http://localhost:4000/api/events");
+        const allEvents = eventRes.data?.data || [];
+
+        const myClubIds = myClubs.map((c) => c.club_id);
+        const myClubMongoIds = myClubs.map((c) => c._id?.toString());
+
+        const filteredEvents = allEvents.filter((ev) => {
+          const isClubEvent =
+            (ev.club_id && myClubIds.includes(ev.club_id)) ||
+            (ev.club_id && myClubMongoIds.includes(String(ev.club_id)));
+
+          const isCreator = (ev.createdBy?._id || ev.createdBy)?.toString() === auth.user?.id;
+
+          return isClubEvent || isCreator;
+        });
+
+        setEvents(filteredEvents);
       } catch (err) {
-        console.error("Error fetching events for mini calendar:", err);
+        console.error("Error loading admin dashboard data:", err);
       } finally {
         setLoadingEvents(false);
       }
     };
 
-    fetchLiveEvents();
-  }, []);
-
+    fetchDashboardData();
+  }, [auth]);
+  
   // Format real events for SmallFullCalendar dots
   const calendarEvents = events.map((event) => {
     let dateStr = '';
