@@ -11,7 +11,13 @@ import {
   Plus, 
   Download, 
   Trash2, 
-  Compass 
+  Compass,
+  QrCode,
+  ExternalLink,
+  ShieldCheck,
+  Sparkles,
+  Clock,
+  Copy
 } from 'lucide-react';
 import TopNavbar from '../components/Dashboard/TopNavbar.jsx';
 import SideNavbar from '../components/Dashboard/SideNavbar.jsx';
@@ -29,7 +35,7 @@ const EventList = () => {
   const { auth } = useAuth();
 
   // Fetch all events & user registrations
-    useEffect(() => {
+  useEffect(() => {
     const fetchData = async () => {
       setLoading(true);
       setError(null);
@@ -114,7 +120,7 @@ const EventList = () => {
                 {auth?.role === 'Club Admin' && (
                   <button
                     onClick={() => navigate('/AddEvent')}
-                    className="inline-flex items-center gap-2 bg-[#031428] hover:bg-blue-900 text-white px-5 py-2.5 rounded-xl text-sm font-semibold transition-all shadow hover:shadow-md shrink-0 self-start md:self-auto"
+                    className="inline-flex items-center gap-2 bg-[#031428] hover:bg-blue-900 text-white px-5 py-2.5 rounded-xl text-sm font-semibold transition-all shadow hover:shadow-md shrink-0 self-start md:self-auto cursor-pointer"
                   >
                     <Plus size={16} />
                     Add Event
@@ -130,7 +136,7 @@ const EventList = () => {
                 {/* Tab 1: Explore Events */}
                 <button
                   onClick={() => setActiveTab('explore')}
-                  className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-xs md:text-sm font-bold transition-all ${
+                  className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-xs md:text-sm font-bold transition-all cursor-pointer ${
                     activeTab === 'explore'
                       ? 'bg-[#031428] text-white shadow-sm'
                       : 'text-gray-600 hover:text-blue-950 hover:bg-blue-50'
@@ -148,7 +154,7 @@ const EventList = () => {
                 {/* Tab 2: My Registrations (Passes) */}
                 <button
                   onClick={() => setActiveTab('registrations')}
-                  className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-xs md:text-sm font-bold transition-all ${
+                  className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-xs md:text-sm font-bold transition-all cursor-pointer ${
                     activeTab === 'registrations'
                       ? 'bg-[#031428] text-white shadow-sm'
                       : 'text-gray-600 hover:text-blue-950 hover:bg-blue-50'
@@ -186,7 +192,7 @@ const EventList = () => {
                           onClick={() => navigate(`/events/${event._id}`)}
                           className="rounded-xl overflow-hidden shadow-sm hover:shadow-md transition-all flex flex-col bg-white border border-blue-100 group cursor-pointer hover:-translate-y-0.5"
                         >
-                                                    {/* Banner Image */}
+                          {/* Banner Image */}
                           <div className="h-36 bg-[#031428] flex items-center justify-center overflow-hidden relative">
                             {event.poster_path ? (
                               <img
@@ -260,98 +266,244 @@ const EventList = () => {
               )}
 
               {/* ========================================================
-                  TAB 2 CONTENT: MY REGISTRATIONS (PASSES)
+                  TAB 2 CONTENT: ICONIC & CLEAN VIP EVENT PASSES
               ======================================================== */}
               {!loading && !error && activeTab === 'registrations' && (
                 <div>
                   {myRegistrations.length === 0 ? (
-                    <div className="bg-white rounded-2xl border border-blue-100 p-12 text-center shadow-sm">
-                      <div className="w-16 h-16 bg-blue-50 rounded-full flex items-center justify-center mx-auto text-blue-600 mb-4">
+                    <div className="bg-white rounded-3xl border border-blue-100 p-12 text-center shadow-sm">
+                      <div className="w-16 h-16 bg-blue-50 rounded-2xl flex items-center justify-center mx-auto text-blue-600 mb-4 shadow-xs">
                         <Ticket size={32} />
                       </div>
-                      <h2 className="text-lg font-bold text-gray-800 mb-1">No Active Passes</h2>
-                      <p className="text-gray-500 text-xs mb-5">
-                        You have not registered for any events yet.
+                      <h2 className="text-xl font-black text-slate-800 mb-1">No Active Passes Found</h2>
+                      <p className="text-slate-500 text-xs mb-6 max-w-sm mx-auto font-medium">
+                        You have not registered for any upcoming events yet. Discover exciting workshops and campus activities today!
                       </p>
                       <button
                         onClick={() => setActiveTab('explore')}
-                        className="bg-[#031428] text-white px-5 py-2 rounded-lg text-xs font-bold hover:bg-blue-900 transition-colors"
+                        className="bg-gradient-to-r from-[#031428] via-[#092b52] to-[#031428] text-white px-6 py-3 rounded-xl text-xs font-extrabold uppercase tracking-wider hover:bg-blue-900 transition-all shadow-md active:scale-95 cursor-pointer"
                       >
-                        Explore Events
+                        Explore Campus Events
                       </button>
                     </div>
                   ) : (
-                    <div className="grid grid-cols-1 gap-5">
+                    <div className="grid grid-cols-1 gap-6">
                       {myRegistrations.map((reg) => {
                         const event = reg.event_id;
                         const ticketUrl = reg.ticket_path ? `http://localhost:4000${reg.ticket_path}` : null;
+                        const eventId = event?._id || event;
 
                         return (
                           <div
                             key={reg._id}
-                            className="bg-white rounded-2xl border border-blue-100 shadow-sm p-6 flex flex-col md:flex-row gap-6 items-center"
+                            className="bg-white rounded-3xl border border-slate-200/90 shadow-sm hover:shadow-xl transition-all duration-300 overflow-hidden flex flex-col lg:flex-row relative group"
                           >
-                            {/* Ticket Image Preview */}
-                            <div className="w-full md:w-56 shrink-0 bg-gray-50 border border-gray-200 rounded-xl overflow-hidden flex flex-col items-center justify-center p-3 text-center">
-                              {ticketUrl ? (
-                                <img
-                                  src={ticketUrl}
-                                  alt="Ticket Pass"
-                                  className="w-full h-auto rounded-lg shadow-sm"
-                                />
-                              ) : (
-                                <div className="py-8 text-gray-400 flex flex-col items-center gap-2">
-                                  <Ticket size={36} />
-                                  <span className="text-xs font-medium">Digital Pass</span>
-                                </div>
-                              )}
-                              <span className="text-[11px] font-bold text-blue-900 mt-2 bg-blue-50 px-2.5 py-0.5 rounded-full border border-blue-200">
-                                ID: {reg.eventReg_id}
-                              </span>
-                            </div>
+                            {/* Iconic Ticket Cutout Notches (Desktop Only) */}
+                            <div className="hidden lg:block absolute left-[280px] -top-3.5 w-7 h-7 rounded-full bg-blue-50 border-b-2 border-slate-200 z-10" />
+                            <div className="hidden lg:block absolute left-[280px] -bottom-3.5 w-7 h-7 rounded-full bg-blue-50 border-t-2 border-slate-200 z-10" />
 
-                            {/* Details */}
-                            <div className="flex-1 space-y-2.5 w-full">
-                              <h2 className="text-xl font-bold text-[#031428]">
-                                {event?.title || "Event Title"}
-                              </h2>
+                            {/* ========================================================
+                                LEFT STUB: VIP TICKET IDENTITY & QR CODE
+                            ======================================================== */}
+                            <div className="w-full lg:w-[280px] shrink-0 bg-gradient-to-br from-[#031428] via-[#07244a] to-[#04162e] text-white p-6 flex flex-col items-center justify-between relative overflow-hidden">
+                              
+                              {/* Background Ambient Glow */}
+                              <div className="absolute top-0 right-0 -mr-12 -mt-12 w-36 h-36 bg-blue-400/15 rounded-full blur-2xl pointer-events-none" />
 
-                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm text-gray-600">
-                                {event?.date && (
-                                  <div className="flex items-center gap-2">
-                                    <Calendar size={15} className="text-blue-600 shrink-0" />
-                                    <span>{new Date(event.date).toLocaleDateString("en-US", { year: 'numeric', month: 'short', day: 'numeric' })}</span>
+                              {/* Pass Top Ribbon */}
+                              <div className="flex items-center justify-between w-full pb-3 border-b border-white/10 text-[10px] font-black uppercase tracking-wider z-10">
+                                <span className="text-amber-400 flex items-center gap-1.5">
+                                  <Ticket size={13} /> ADMIT ONE
+                                </span>
+                                <span className="text-emerald-300 bg-emerald-950/80 border border-emerald-500/40 px-2 py-0.5 rounded-full flex items-center gap-1">
+                                  ● CONFIRMED
+                                </span>
+                              </div>
+
+                              {/* Pass Image / QR Graphic */}
+                              <div className="my-4 w-full flex flex-col items-center justify-center z-10">
+                                {ticketUrl ? (
+                                  <div className="p-2 bg-white rounded-2xl shadow-xl border border-white/20 hover:scale-105 transition-transform duration-200">
+                                    <img
+                                      src={ticketUrl}
+                                      alt="Ticket Pass"
+                                      className="w-36 h-auto rounded-xl object-contain"
+                                    />
                                   </div>
-                                )}
-                                {event?.location && (
-                                  <div className="flex items-center gap-2">
-                                    <MapPin size={15} className="text-blue-600 shrink-0" />
-                                    <span>{event.location}</span>
+                                ) : (
+                                  <div className="w-36 h-36 rounded-2xl bg-white/10 backdrop-blur-md border border-white/15 flex flex-col items-center justify-center text-center p-3 gap-2">
+                                    <QrCode size={44} className="text-amber-300 animate-pulse" />
+                                    <span className="text-[10px] font-black text-slate-300 uppercase tracking-wider">
+                                      Digital Pass Active
+                                    </span>
                                   </div>
                                 )}
                               </div>
 
-                              {/* Actions */}
-                              <div className="flex flex-wrap gap-3 pt-3">
+                              {/* Pass ID Monospace Pill with 1-Click Copy */}
+                              <div className="w-full bg-white/10 backdrop-blur-md border border-white/15 rounded-xl px-3 py-2 flex items-center justify-between text-xs z-10">
+                                <div className="text-left overflow-hidden mr-2">
+                                  <span className="block text-[9px] uppercase font-bold text-slate-400">Pass Reference</span>
+                                  <span className="font-mono font-bold text-amber-300 text-[11px] truncate block">
+                                    #{reg.eventReg_id}
+                                  </span>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    navigator.clipboard.writeText(reg.eventReg_id);
+                                    toast.success("Pass ID copied!");
+                                  }}
+                                  title="Copy Pass ID"
+                                  className="p-1.5 hover:bg-white/20 rounded-lg text-slate-300 hover:text-white transition-colors cursor-pointer shrink-0"
+                                >
+                                  <Copy size={13} />
+                                </button>
+                              </div>
+                            </div>
+
+                            {/* Perforated Separation Line */}
+                            <div className="hidden lg:block w-0 border-r-2 border-dashed border-slate-200/90 relative" />
+
+                            {/* ========================================================
+                                RIGHT BODY: EVENT MANIFEST & LOGISTICS
+                            ======================================================== */}
+                            <div className="p-6 md:p-8 flex-1 flex flex-col justify-between space-y-5 bg-gradient-to-br from-white via-slate-50/40 to-blue-50/20">
+                              
+                              {/* Top Manifest Tag */}
+                              <div className="space-y-2">
+                                <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                                  <div className="flex items-center gap-2">
+                                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-black uppercase tracking-wider bg-blue-100/70 text-blue-800 border border-blue-200/60">
+                                      <Sparkles size={12} className="text-blue-600" />
+                                      Official Campus Entrance Pass
+                                    </span>
+                                    <span className="text-xs font-semibold text-slate-500 hidden sm:inline">
+                                      • Issued to <strong className="text-slate-800">{auth?.user?.firstName || 'Student'}</strong>
+                                    </span>
+                                  </div>
+                                  <span className="text-xs font-bold text-slate-400 flex items-center gap-1">
+                                    <ShieldCheck size={14} className="text-emerald-500" /> Fast-Track QR Check-in
+                                  </span>
+                                </div>
+
+                                {/* Event Title */}
+                                <h3 
+                                  onClick={() => eventId && navigate(`/events/${eventId}`)}
+                                  className="text-2xl md:text-3xl font-black text-[#031428] hover:text-blue-700 transition-colors cursor-pointer tracking-tight pt-1 leading-tight"
+                                >
+                                  {event?.title || "Event Title"}
+                                </h3>
+                              </div>
+
+                              {/* 3-Column Logistics Metrics Grid */}
+                              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                                
+                                {/* Date & Schedule */}
+                                <div className="flex items-center gap-3 bg-white border border-slate-200/90 rounded-2xl p-3.5 shadow-2xs">
+                                  <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                                    <Calendar size={18} />
+                                  </div>
+                                  <div className="overflow-hidden">
+                                    <span className="block text-[10px] uppercase font-black text-slate-400 tracking-wider">Scheduled Date</span>
+                                    <span className="block text-xs font-extrabold text-slate-800 truncate">
+                                      {event?.date ? new Date(event.date).toLocaleDateString("en-US", { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }) : "TBA"}
+                                    </span>
+                                  </div>
+                                </div>
+
+                                {/* Campus Venue */}
+                                <div className="flex items-center gap-3 bg-white border border-slate-200/90 rounded-2xl p-3.5 shadow-2xs">
+                                  <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                                    <MapPin size={18} />
+                                  </div>
+                                  <div className="overflow-hidden">
+                                    <span className="block text-[10px] uppercase font-black text-slate-400 tracking-wider">Campus Venue</span>
+                                    <span className="block text-xs font-extrabold text-slate-800 truncate">
+                                      {event?.location || "Main Campus Hall"}
+                                    </span>
+                                  </div>
+                                </div>
+
+                                {/* Gate Status */}
+                                <div className="flex items-center gap-3 bg-white border border-slate-200/90 rounded-2xl p-3.5 shadow-2xs sm:col-span-2 lg:col-span-1">
+                                  <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+                                    <Clock size={18} />
+                                  </div>
+                                  <div className="overflow-hidden">
+                                    <span className="block text-[10px] uppercase font-black text-slate-400 tracking-wider">Access Tier</span>
+                                    <span className="block text-xs font-extrabold text-emerald-700 truncate">
+                                      Guaranteed Admission
+                                    </span>
+                                  </div>
+                                </div>
+
+                              </div>
+
+                              {/* Student Addons/Preferences Chips (if provided during registration) */}
+                              {reg.addons && Object.keys(reg.addons).length > 0 && (
+                                <div className="flex flex-wrap items-center gap-2 pt-1">
+                                  <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mr-1">
+                                    Profile Info:
+                                  </span>
+                                  {reg.addons.academicYear && (
+                                    <span className="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-800 text-[11px] font-extrabold border border-blue-200/80">
+                                      🎓 {reg.addons.academicYear}
+                                    </span>
+                                  )}
+                                  {reg.addons.address && (
+                                    <span className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-bold border border-slate-200/80">
+                                      📍 {reg.addons.address}
+                                    </span>
+                                  )}
+                                  {Object.entries(reg.addons)
+                                    .filter(([k]) => !['fullName', 'email', 'address', 'academicYear'].includes(k))
+                                    .map(([key, val], aIdx) => (
+                                      <span key={aIdx} className="px-2.5 py-1 rounded-lg bg-purple-50 text-purple-800 text-[11px] font-extrabold border border-purple-200/80">
+                                        ✨ {key}: {String(val)}
+                                      </span>
+                                    ))}
+                                </div>
+                              )}
+
+                              {/* Action Buttons Toolbar */}
+                              <div className="flex flex-wrap items-center gap-3 pt-3 border-t border-slate-100">
+                                
+                                {/* View Event Details CTA */}
+                                <button
+                                  type="button"
+                                  onClick={() => eventId && navigate(`/events/${eventId}`)}
+                                  className="inline-flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 px-4 py-2.5 rounded-xl text-xs font-bold transition-all active:scale-95 cursor-pointer"
+                                >
+                                  <ExternalLink size={14} className="text-blue-700" />
+                                  <span>View Event Details</span>
+                                </button>
+
+                                {/* Download Pass Button */}
                                 {ticketUrl && (
                                   <a
                                     href={ticketUrl}
-                                    download={`Ticket-${reg.eventReg_id}.png`}
-                                    className="inline-flex items-center gap-2 bg-[#031428] text-white px-4 py-2 rounded-lg text-xs font-semibold hover:bg-blue-900 transition-colors shadow-sm"
+                                    download={`Pass-${reg.eventReg_id}.png`}
+                                    className="inline-flex items-center gap-2 bg-gradient-to-r from-[#031428] via-[#092b52] to-[#031428] hover:bg-blue-900 text-white px-5 py-2.5 rounded-xl text-xs font-extrabold uppercase tracking-wider transition-all shadow-md active:scale-95 cursor-pointer"
                                   >
-                                    <Download size={14} /> Download Ticket
+                                    <Download size={14} className="text-amber-400" />
+                                    <span>Download Pass</span>
                                   </a>
                                 )}
 
+                                {/* Cancel Registration Button */}
                                 <button
+                                  type="button"
                                   onClick={() => handleCancelRegistration(reg._id)}
                                   disabled={cancellingId === reg._id}
-                                  className="inline-flex items-center gap-2 bg-red-50 text-red-600 border border-red-200 px-4 py-2 rounded-lg text-xs font-semibold hover:bg-red-100 transition-colors disabled:opacity-50"
+                                  className="inline-flex items-center gap-1.5 ml-auto bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200/90 px-4 py-2.5 rounded-xl text-xs font-bold transition-all active:scale-95 disabled:opacity-50 cursor-pointer"
                                 >
                                   <Trash2 size={14} />
-                                  {cancellingId === reg._id ? "Cancelling..." : "Cancel Registration"}
+                                  <span>{cancellingId === reg._id ? "Cancelling..." : "Cancel Registration"}</span>
                                 </button>
+
                               </div>
+
                             </div>
                           </div>
                         );

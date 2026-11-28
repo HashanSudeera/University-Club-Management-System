@@ -16,7 +16,16 @@ import {
   Sparkles,
   User,
   Mail,
-  GraduationCap
+  GraduationCap,
+  Ticket,
+  ShieldCheck,
+  ChevronDown,
+  Edit3,
+  SlidersHorizontal,
+  Camera,
+  Image as ImageIcon,
+  CheckCircle2,
+  Clock
 } from 'lucide-react';
 
 import TopNavbar from '../components/Dashboard/TopNavbar.jsx';
@@ -48,6 +57,20 @@ const EventDetail = () => {
   const [showAdminBuilderModal, setShowAdminBuilderModal] = useState(false);
   const [editingCustomFields, setEditingCustomFields] = useState([]);
   const [savingFields, setSavingFields] = useState(false);
+
+  // Creator Club Admin Edit Event Modal State
+  const [showEditModal, setShowEditModal] = useState(false);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [editFormData, setEditFormData] = useState({
+    title: '',
+    date: '',
+    location: '',
+    capacity: 100,
+    status: 'Ongoing',
+    type: 'register',
+    poster: null,
+  });
+  const [posterPreview, setPosterPreview] = useState(null);
 
   // Check if current logged-in user is the creator Club Admin
   const isCreatorAdmin = auth?.role === 'Club Admin' && 
@@ -84,6 +107,29 @@ const EventDetail = () => {
     }
   }, [auth]);
 
+  // Open Edit Modal with Pre-populated Values
+  const handleOpenEditModal = () => {
+    if (!event) return;
+    let formattedDate = '';
+    if (event.date) {
+      const d = new Date(event.date);
+      const pad = (n) => String(n).padStart(2, '0');
+      formattedDate = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    }
+
+    setEditFormData({
+      title: event.title || '',
+      date: formattedDate,
+      location: event.location || '',
+      capacity: event.capacity || 100,
+      status: event.status || 'Ongoing',
+      type: event.type || 'register',
+      poster: null,
+    });
+    setPosterPreview(event.poster_path ? `http://localhost:4000${event.poster_path}` : null);
+    setShowEditModal(true);
+  };
+
   // Student: Submit Registration with Preferences
   const handleRegisterSubmit = async (e) => {
     e.preventDefault();
@@ -94,55 +140,100 @@ const EventDetail = () => {
         "http://localhost:4000/api/eventRegisters/register",
         { 
           event_id: event.event_id, 
-          addons: formAddons
+          addons: formAddons 
         },
-        {
-          headers: { Authorization: `Bearer ${auth?.accessToken}` },
-          withCredentials: true,
-        }
+        { withCredentials: true }
       );
 
-      setRegistered(true);
-      setTicket(res.data.data.ticket_path);
-      setShowFormModal(false);
-      toast.success("🎉 Registration confirmed! Your pass is ready.");
+      if (res.data.success) {
+        toast.success("Successfully registered for the event!");
+        setRegistered(true);
+        setTicket(res.data.ticket);
+        setShowFormModal(false);
+      } else {
+        toast.error(res.data.message || "Failed to register");
+      }
     } catch (err) {
-      const msg = err.response?.data?.message || "Registration failed";
-      toast.error(msg);
+      console.error(err);
+      toast.error(err.response?.data?.message || "Registration failed");
     } finally {
       setRegistering(false);
     }
   };
 
-  // Admin: Save Form Custom Questions to Event
+  // Admin: Save Custom Form Fields
   const handleSaveCustomQuestions = async () => {
     setSavingFields(true);
     try {
       const res = await axios.put(
         `http://localhost:4000/api/events/${id}`,
         { custom_fields: editingCustomFields },
-        {
-          headers: { Authorization: `Bearer ${auth?.accessToken}` },
-          withCredentials: true,
-        }
+        { withCredentials: true }
       );
 
-      setEvent(res.data.data);
-      setShowAdminBuilderModal(false);
-      toast.success("Registration form questions saved!");
+      if (res.data.success) {
+        toast.success("Registration form questions saved!");
+        setEvent(res.data.data);
+        setShowAdminBuilderModal(false);
+      } else {
+        toast.error(res.data.message || "Failed to save questions");
+      }
     } catch (err) {
-      toast.error(err.response?.data?.message || "Failed to save questions");
+      console.error(err);
+      toast.error(err.response?.data?.message || "Error saving questions");
     } finally {
       setSavingFields(false);
     }
   };
 
-  return (
-    <div className="min-h-screen bg-blue-50 font-sans flex flex-col">
-      <TopNavbar />
+  // Admin: Save Edited Event Details
+  const handleUpdateEventSubmit = async (e) => {
+    e.preventDefault();
+    setSavingEdit(true);
 
-      <div className="flex flex-1 flex-col md:flex-row overflow-hidden">
-        <SideNavbar />
+    try {
+      const formData = new FormData();
+      formData.append('title', editFormData.title);
+      formData.append('date', editFormData.date);
+      formData.append('location', editFormData.location);
+      formData.append('capacity', editFormData.capacity);
+      formData.append('status', editFormData.status);
+      formData.append('type', editFormData.type);
+
+      if (editFormData.poster) {
+        formData.append('poster', editFormData.poster);
+      }
+
+      const res = await axios.put(
+        `http://localhost:4000/api/events/${id}`,
+        formData,
+        {
+          withCredentials: true,
+          headers: { 'Content-Type': 'multipart/form-data' },
+        }
+      );
+
+      if (res.data.success) {
+        toast.success("Event details updated successfully!");
+        setEvent(res.data.data);
+        setShowEditModal(false);
+      } else {
+        toast.error(res.data.message || "Failed to update event");
+      }
+    } catch (err) {
+      console.error(err);
+      toast.error(err.response?.data?.message || "Error updating event");
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  return (
+    <div className="flex h-screen bg-slate-50 font-sans text-slate-900">
+      <SideNavbar />
+
+      <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
+        <TopNavbar />
 
         <main className="flex-1 p-4 md:p-6 lg:p-8 overflow-y-auto">
           <div className="max-w-3xl mx-auto space-y-4">
@@ -150,7 +241,7 @@ const EventDetail = () => {
             {/* Back Button */}
             <button
               onClick={() => navigate('/events')}
-              className="flex items-center gap-2 text-blue-900 font-semibold text-sm hover:underline"
+              className="flex items-center gap-2 text-blue-900 font-semibold text-sm hover:underline cursor-pointer"
             >
               <ArrowLeft size={16} /> Back to Events
             </button>
@@ -207,7 +298,9 @@ const EventDetail = () => {
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm text-gray-600 bg-gray-50/80 border border-gray-100 p-4 rounded-xl">
                     <div className="flex items-center gap-2.5">
                       <Calendar size={16} className="text-blue-600 shrink-0" />
-                      <span className="text-xs font-medium">{new Date(event.date).toLocaleDateString("en-US", { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</span>
+                      <span className="text-xs font-medium">
+                        {new Date(event.date).toLocaleDateString("en-US", { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                      </span>
                     </div>
 
                     <div className="flex items-center gap-2.5">
@@ -232,10 +325,19 @@ const EventDetail = () => {
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2.5">
+                        {/* Edit Event Details Button */}
+                        <button
+                          onClick={handleOpenEditModal}
+                          className="inline-flex items-center gap-1.5 bg-white text-blue-950 border border-blue-200 px-3.5 py-2 rounded-lg text-xs font-bold hover:bg-blue-50 transition-all shadow-xs cursor-pointer"
+                        >
+                          <Edit3 size={14} className="text-blue-600" />
+                          Edit Event Details
+                        </button>
+
                         {/* Customize Questions Button */}
                         <button
                           onClick={() => setShowAdminBuilderModal(true)}
-                          className="inline-flex items-center gap-1.5 bg-white text-gray-700 border border-gray-200 px-3.5 py-2 rounded-lg text-xs font-bold hover:bg-gray-50 transition-all shadow-sm"
+                          className="inline-flex items-center gap-1.5 bg-white text-gray-700 border border-gray-200 px-3.5 py-2 rounded-lg text-xs font-bold hover:bg-gray-50 transition-all shadow-xs cursor-pointer"
                         >
                           <Settings size={14} className="text-blue-600" />
                           Customize Form Questions ({event.custom_fields?.length || 0})
@@ -244,7 +346,7 @@ const EventDetail = () => {
                         {/* View Participants Button */}
                         <button
                           onClick={() => navigate(`/events/${id}/participants`)}
-                          className="inline-flex items-center gap-1.5 bg-[#031428] text-white px-3.5 py-2 rounded-lg text-xs font-bold hover:bg-blue-900 transition-all shadow-sm"
+                          className="inline-flex items-center gap-1.5 bg-[#031428] text-white px-3.5 py-2 rounded-lg text-xs font-bold hover:bg-blue-900 transition-all shadow-xs cursor-pointer"
                         >
                           <Users size={14} className="text-amber-300" />
                           View Attendee Roster ({event.participants?.length || 0})
@@ -258,7 +360,7 @@ const EventDetail = () => {
                     <div className="pt-2">
                       <button
                         onClick={() => setShowFormModal(true)}
-                        className="w-full bg-[#031428] text-white py-3.5 rounded-xl font-bold text-sm hover:bg-blue-900 transition-all shadow-md hover:shadow-lg flex items-center justify-center gap-2"
+                        className="w-full bg-[#031428] text-white py-3.5 rounded-xl font-bold text-sm hover:bg-blue-900 transition-all shadow-md hover:shadow-lg flex items-center justify-center gap-2 cursor-pointer"
                       >
                         <ClipboardCheck size={18} />
                         Register for this Event
@@ -304,154 +406,208 @@ const EventDetail = () => {
       </div>
 
       {/* ========================================================
-          1. GOOGLE FORM-STYLE REGISTRATION MODAL (STUDENT VIEW)
+          1. SPACIOUS & ICONIC EVENT REGISTRATION MODAL
       ======================================================== */}
       {showFormModal && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl max-w-lg w-full overflow-hidden shadow-2xl border border-gray-100 my-8">
+        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-md flex items-center justify-center p-4 md:p-6 overflow-y-auto">
+          <div className="bg-white rounded-3xl max-w-2xl w-full overflow-hidden shadow-2xl border border-slate-100 my-8 animate-in fade-in zoom-in-95 duration-200">
             
-            {/* Header Banner */}
-            <div className="bg-[#031428] text-white p-6 relative">
+            {/* Header Hero Banner */}
+            <div className="bg-gradient-to-b from-[#061830] to-[#020d1c] text-white p-7 md:p-9 relative border-b border-white/10">
               <button 
                 onClick={() => setShowFormModal(false)}
-                className="absolute top-4 right-4 text-gray-400 hover:text-white p-1"
+                className="absolute top-6 right-6 w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 text-slate-300 hover:text-white flex items-center justify-center transition-all cursor-pointer shadow-sm"
               >
-                <X size={20} />
+                <X size={18} />
               </button>
-              <div className="flex items-center gap-2.5 text-xs font-bold text-amber-300 uppercase tracking-wider mb-1">
-                <ClipboardCheck size={16} /> Official Event Registration
+              
+              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-[11px] font-black uppercase tracking-wider bg-amber-400/15 text-amber-300 border border-amber-400/30 backdrop-blur-md mb-3">
+                <Ticket size={13} className="text-amber-400" />
+                <span>Official Entrance Pass Application</span>
               </div>
-              <h2 className="text-xl font-bold">{event?.title}</h2>
-              <p className="text-xs text-gray-300 mt-1">Complete your registration details below to receive your digital pass.</p>
+              
+              <h2 className="text-2xl md:text-3xl font-black tracking-tight text-white leading-tight">
+                {event?.title}
+              </h2>
+
+              <div className="flex flex-wrap items-center gap-4 text-xs text-slate-300/90 mt-3 pt-3 border-t border-white/10">
+                {event?.date && (
+                  <span className="flex items-center gap-1.5 font-medium">
+                    <Calendar size={13} className="text-amber-400" />
+                    {new Date(event.date).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}
+                  </span>
+                )}
+                {event?.location && (
+                  <span className="flex items-center gap-1.5 font-medium">
+                    <MapPin size={13} className="text-sky-400" />
+                    {event.location}
+                  </span>
+                )}
+                <span className="inline-flex items-center gap-1.5 text-[11px] text-emerald-300 font-bold bg-emerald-950/60 border border-emerald-500/30 px-2.5 py-0.5 rounded-full ml-auto">
+                  ● Verified University Entry
+                </span>
+              </div>
             </div>
 
-            {/* Form Body */}
-            <form onSubmit={handleRegisterSubmit} className="p-6 space-y-5 max-h-[75vh] overflow-y-auto">
+            {/* Modal Body */}
+            <form onSubmit={handleRegisterSubmit} className="p-7 md:p-9 space-y-6 max-h-[72vh] overflow-y-auto">
               
-              {/* SECTION: Personal Details */}
-              <div className="space-y-3.5">
-                <h3 className="text-xs font-extrabold uppercase tracking-wider text-gray-400 border-b pb-1.5 flex items-center gap-1.5">
-                  <User size={14} className="text-blue-600" /> Student Profile
-                </h3>
-
-                <div>
-                  <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">
-                    Full Name *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={formAddons.fullName}
-                    onChange={(e) => setFormAddons({ ...formAddons, fullName: e.target.value })}
-                    className="w-full bg-gray-50 border border-gray-200 rounded-lg px-3.5 py-2.5 text-sm focus:outline-none focus:bg-white focus:border-blue-600 focus:ring-2 focus:ring-blue-100 transition-all font-medium"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">
-                    Student Email
-                  </label>
-                  <div className="relative">
-                    <input
-                      type="email"
-                      disabled
-                      value={formAddons.email}
-                      className="w-full bg-gray-100 border border-gray-200 rounded-lg pl-9 pr-3.5 py-2.5 text-sm text-gray-500 cursor-not-allowed font-medium"
-                    />
-                    <Mail size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+              {/* Section 1: Verified Student Profile */}
+              <div className="space-y-4">
+                <div className="flex items-center justify-between pb-1 border-b border-slate-100">
+                  <div className="flex items-center gap-2 text-xs font-black text-slate-400 uppercase tracking-wider">
+                    <User size={14} className="text-blue-600" />
+                    <span>Verified Student Profile</span>
                   </div>
+                  <span className="text-[11px] font-semibold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-md">
+                    Autofilled
+                  </span>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="bg-slate-50/70 border border-slate-200/80 rounded-2xl p-5 md:p-6 space-y-4">
                   <div>
-                    <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">
-                      City / Address *
+                    <label className="block text-[11px] font-black text-slate-700 uppercase tracking-wider mb-2">
+                      Full Name <span className="text-red-500">*</span>
                     </label>
-                    <input
-                      type="text"
-                      required
-                      placeholder="e.g. Colombo"
-                      value={formAddons.address}
-                      onChange={(e) => setFormAddons({ ...formAddons, address: e.target.value })}
-                      className="w-full bg-gray-50 border border-gray-200 rounded-lg px-3.5 py-2.5 text-sm focus:outline-none focus:bg-white focus:border-blue-600 focus:ring-2 focus:ring-blue-100 transition-all font-medium"
-                    />
+                    <div className="relative">
+                      <input
+                        type="text"
+                        required
+                        placeholder="e.g. John Doe"
+                        value={formAddons.fullName}
+                        onChange={(e) => setFormAddons({ ...formAddons, fullName: e.target.value })}
+                        className="w-full bg-white border border-slate-200 rounded-xl px-4 py-3 text-sm text-slate-900 font-semibold focus:outline-none focus:border-blue-600 focus:ring-4 focus:ring-blue-600/10 transition-all shadow-2xs"
+                      />
+                    </div>
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">
-                      Academic Year *
+                    <label className="block text-[11px] font-black text-slate-700 uppercase tracking-wider mb-2">
+                      Student University Email
                     </label>
-                    <select
-                      required
-                      value={formAddons.academicYear}
-                      onChange={(e) => setFormAddons({ ...formAddons, academicYear: e.target.value })}
-                      className="w-full bg-gray-50 border border-gray-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:bg-white focus:border-blue-600 cursor-pointer font-medium"
-                    >
-                      <option value="1st Year">1st Year</option>
-                      <option value="2nd Year">2nd Year</option>
-                      <option value="3rd Year">3rd Year</option>
-                      <option value="4th Year">4th Year</option>
-                    </select>
+                    <div className="relative">
+                      <Mail size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
+                      <input
+                        type="email"
+                        disabled
+                        value={formAddons.email}
+                        className="w-full bg-slate-100/90 border border-slate-200/80 rounded-xl pl-11 pr-4 py-3 text-sm text-slate-500 font-semibold cursor-not-allowed select-none"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-[11px] font-black text-slate-700 uppercase tracking-wider mb-2">
+                        City / Address <span className="text-red-500">*</span>
+                      </label>
+                      <div className="relative">
+                        <MapPin size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
+                        <input
+                          type="text"
+                          required
+                          placeholder="e.g. Colombo, Kandy"
+                          value={formAddons.address}
+                          onChange={(e) => setFormAddons({ ...formAddons, address: e.target.value })}
+                          className="w-full bg-white border border-slate-200 rounded-xl pl-11 pr-4 py-3 text-sm text-slate-900 font-semibold focus:outline-none focus:border-blue-600 focus:ring-4 focus:ring-blue-600/10 transition-all shadow-2xs"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-black text-slate-700 uppercase tracking-wider mb-2">
+                        Academic Year <span className="text-red-500">*</span>
+                      </label>
+                      <div className="relative">
+                        <GraduationCap size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                        <select
+                          value={formAddons.academicYear}
+                          onChange={(e) => setFormAddons({ ...formAddons, academicYear: e.target.value })}
+                          className="w-full appearance-none bg-white border border-slate-200 rounded-xl pl-11 pr-10 py-3 text-sm text-slate-900 font-semibold focus:outline-none focus:border-blue-600 focus:ring-4 focus:ring-blue-600/10 cursor-pointer transition-all shadow-2xs"
+                        >
+                          <option value="1st Year">1st Year (Freshman)</option>
+                          <option value="2nd Year">2nd Year (Sophomore)</option>
+                          <option value="3rd Year">3rd Year (Junior)</option>
+                          <option value="4th Year">4th Year (Senior)</option>
+                          <option value="Postgraduate">Postgraduate / Masters</option>
+                        </select>
+                        <ChevronDown size={16} className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                      </div>
+                    </div>
                   </div>
                 </div>
               </div>
 
-              {/* SECTION: Custom Event Preferences (Addons) */}
+              {/* Section 2: Custom Club Preferences */}
               {event?.custom_fields && event.custom_fields.length > 0 && (
-                <div className="space-y-3.5 pt-2">
-                  <h3 className="text-xs font-extrabold uppercase tracking-wider text-gray-400 border-b pb-1.5 flex items-center gap-1.5">
-                    <Sparkles size={14} className="text-amber-500" /> Event Preferences
-                  </h3>
+                <div className="space-y-4">
+                  <div className="flex items-center gap-2 text-xs font-black text-slate-400 uppercase tracking-wider pb-1 border-b border-slate-100">
+                    <Sparkles size={14} className="text-amber-500" />
+                    <span>Organizer Specific Preferences</span>
+                  </div>
 
-                  {event.custom_fields.map((field, idx) => (
-                    <div key={idx}>
-                      <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">
-                        {field.label} {field.required && <span className="text-red-500">*</span>}
-                      </label>
+                  <div className="bg-slate-50/70 border border-slate-200/80 rounded-2xl p-5 md:p-6 space-y-4">
+                    {event.custom_fields.map((field, idx) => (
+                      <div key={idx}>
+                        <label className="block text-[11px] font-black text-slate-700 uppercase tracking-wider mb-2">
+                          {field.label} {field.required && <span className="text-red-500">*</span>}
+                        </label>
 
-                      {field.fieldType === 'select' ? (
-                        <select
-                          required={field.required}
-                          value={formAddons[field.label] || ''}
-                          onChange={(e) => setFormAddons({ ...formAddons, [field.label]: e.target.value })}
-                          className="w-full bg-gray-50 border border-gray-200 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:bg-white focus:border-blue-600 cursor-pointer font-medium"
-                        >
-                          <option value="">Select an option</option>
-                          {field.options && field.options.map((opt, oIdx) => (
-                            <option key={oIdx} value={opt}>{opt}</option>
-                          ))}
-                        </select>
-                      ) : (
-                        <input
-                          type="text"
-                          required={field.required}
-                          placeholder={`Enter ${field.label}`}
-                          value={formAddons[field.label] || ''}
-                          onChange={(e) => setFormAddons({ ...formAddons, [field.label]: e.target.value })}
-                          className="w-full bg-gray-50 border border-gray-200 rounded-lg px-3.5 py-2.5 text-sm focus:outline-none focus:bg-white focus:border-blue-600 focus:ring-2 focus:ring-blue-100 transition-all font-medium"
-                        />
-                      )}
-                    </div>
-                  ))}
+                        {field.fieldType === 'select' ? (
+                          <div className="relative">
+                            <select
+                              required={field.required}
+                              value={formAddons[field.label] || ''}
+                              onChange={(e) => setFormAddons({ ...formAddons, [field.label]: e.target.value })}
+                              className="w-full appearance-none bg-white border border-slate-200 rounded-xl px-4 py-3 pr-10 text-sm text-slate-900 font-semibold focus:outline-none focus:border-blue-600 focus:ring-4 focus:ring-blue-600/10 cursor-pointer transition-all shadow-2xs"
+                            >
+                              <option value="">Select your option</option>
+                              {field.options && field.options.map((opt, oIdx) => (
+                                <option key={oIdx} value={opt}>{opt}</option>
+                              ))}
+                            </select>
+                            <ChevronDown size={16} className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                          </div>
+                        ) : (
+                          <input
+                            type="text"
+                            required={field.required}
+                            placeholder={`Enter your ${field.label.toLowerCase()}`}
+                            value={formAddons[field.label] || ''}
+                            onChange={(e) => setFormAddons({ ...formAddons, [field.label]: e.target.value })}
+                            className="w-full bg-white border border-slate-200 rounded-xl px-4 py-3 text-sm text-slate-900 font-semibold focus:outline-none focus:border-blue-600 focus:ring-4 focus:ring-blue-600/10 transition-all shadow-2xs"
+                          />
+                        )}
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
 
-              {/* Action Buttons */}
-              <div className="pt-4 border-t flex gap-3">
-                <button
-                  type="button"
-                  onClick={() => setShowFormModal(false)}
-                  className="flex-1 bg-gray-100 text-gray-700 py-3 rounded-xl text-xs font-bold hover:bg-gray-200 transition-colors"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={registering}
-                  className="flex-1 bg-[#031428] text-white py-3 rounded-xl text-xs font-bold hover:bg-blue-900 transition-all shadow-sm disabled:opacity-50"
-                >
-                  {registering ? "Confirming Pass..." : "Confirm & Get Pass"}
-                </button>
+              {/* Action Buttons & Security Guarantee */}
+              <div className="pt-4 border-t border-slate-100 space-y-3">
+                <div className="flex flex-col sm:flex-row gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setShowFormModal(false)}
+                    className="sm:w-36 bg-slate-100 hover:bg-slate-200 text-slate-700 py-3.5 px-5 rounded-2xl text-xs font-bold transition-all active:scale-[0.98] cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={registering}
+                    className="flex-1 inline-flex items-center justify-center gap-2.5 bg-gradient-to-r from-[#031428] via-[#092b52] to-[#031428] hover:bg-blue-900 text-white py-3.5 px-6 rounded-2xl text-xs md:text-sm font-extrabold uppercase tracking-wider shadow-lg shadow-blue-950/20 active:scale-[0.98] transition-all disabled:opacity-50 cursor-pointer"
+                  >
+                    <Ticket size={17} className="text-amber-400" />
+                    <span>{registering ? "Issuing Digital Pass..." : "Confirm & Issue Pass"}</span>
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-center gap-2 text-xs text-slate-400 font-medium pt-1">
+                  <ShieldCheck size={14} className="text-emerald-500" />
+                  <span>Guaranteed Entry • Unique encrypted QR pass generated instantly</span>
+                </div>
               </div>
 
             </form>
@@ -460,7 +616,311 @@ const EventDetail = () => {
       )}
 
       {/* ========================================================
-          2. CREATOR ADMIN QUESTION BUILDER MODAL (EXCLUSIVE)
+          2. ICONIC, COLORFUL & PRETTY EDIT EVENT DETAILS MODAL
+      ======================================================== */}
+      {showEditModal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4 md:p-6 overflow-y-auto">
+          <div className="bg-white rounded-3xl max-w-3xl w-full overflow-hidden shadow-[0_25px_70px_rgba(3,20,40,0.45)] border border-slate-100 my-8 animate-in fade-in zoom-in-95 duration-200">
+            
+            {/* Executive Hero Banner with Radiant Ambient Theme */}
+            <div className="bg-gradient-to-br from-[#051329] via-[#09254d] to-[#1e1b4b] text-white p-7 md:p-9 relative border-b border-white/10 overflow-hidden">
+              
+              {/* Colorful Ambient Glow Orbs */}
+              <div className="absolute top-0 right-0 -mr-16 -mt-16 w-64 h-64 bg-cyan-400/20 rounded-full blur-3xl pointer-events-none" />
+              <div className="absolute bottom-0 left-1/4 -mb-12 w-52 h-52 bg-amber-400/15 rounded-full blur-3xl pointer-events-none" />
+              <div className="absolute top-1/2 left-2/3 w-40 h-40 bg-indigo-500/20 rounded-full blur-2xl pointer-events-none" />
+
+              {/* Frosted Glass Close Button */}
+              <button 
+                onClick={() => setShowEditModal(false)}
+                className="absolute top-6 right-6 w-9 h-9 rounded-full bg-white/10 hover:bg-white/25 text-slate-300 hover:text-white flex items-center justify-center transition-all cursor-pointer shadow-sm border border-white/10"
+              >
+                <X size={18} />
+              </button>
+
+              {/* Glowing Organizer Pill Tag */}
+              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-[11px] font-black uppercase tracking-wider bg-gradient-to-r from-amber-400/20 via-orange-400/15 to-amber-500/20 text-amber-300 border border-amber-400/40 backdrop-blur-md mb-3 shadow-sm">
+                <SlidersHorizontal size={13} className="text-amber-400" />
+                <span>Authorized Organizer Studio</span>
+              </div>
+
+              {/* Distinctive Dual-Tone Title */}
+              <h2 className="text-2xl md:text-3xl font-black tracking-tight leading-tight">
+                <span className="text-white">Edit Event </span>
+                <span className="text-transparent bg-clip-text bg-gradient-to-r from-amber-300 via-amber-200 to-sky-300">
+                  Parameters
+                </span>
+              </h2>
+
+              {/* Subtitle & Event Context Pill */}
+              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300/90 mt-2 font-medium">
+                <span>Refining schedule, venue & artwork for</span>
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white/10 border border-white/15 text-amber-300 font-extrabold text-xs backdrop-blur-md shadow-xs">
+                  ✨ {event?.title}
+                </span>
+              </div>
+            </div>
+
+            {/* Modal Body Form */}
+            <form onSubmit={handleUpdateEventSubmit} className="p-7 md:p-9 space-y-6 max-h-[72vh] overflow-y-auto">
+
+              {/* Section 1: Core Event Identity (Royal Sapphire / Blue Theme) */}
+              <div className="space-y-3">
+                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-blue-50 text-blue-700 border border-blue-200/80 text-xs font-black tracking-wider uppercase shadow-2xs">
+                  <Sparkles size={14} className="text-blue-600 animate-pulse" />
+                  <span>Core Identity & Title</span>
+                </div>
+
+                <div className="bg-gradient-to-br from-blue-50/60 via-indigo-50/20 to-white border-2 border-blue-100 rounded-2xl p-5 md:p-6 shadow-xs">
+                  <label className="flex items-center gap-2 text-[11px] font-black text-blue-950 uppercase tracking-wider mb-2">
+                    <span className="w-2 h-2 rounded-full bg-blue-600"></span>
+                    <span>Event Title</span>
+                    <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Annual Robotics Hackathon 2026"
+                    value={editFormData.title}
+                    onChange={(e) => setEditFormData({ ...editFormData, title: e.target.value })}
+                    className="w-full bg-white border-2 border-blue-100/90 hover:border-blue-300 focus:border-blue-600 focus:ring-4 focus:ring-blue-500/15 rounded-xl px-4 py-3.5 text-sm md:text-base text-slate-900 font-bold placeholder-slate-400 transition-all shadow-2xs"
+                  />
+                </div>
+              </div>
+
+              {/* Section 2: Logistics, Venue & Attendance (Emerald & Amber Theme) */}
+              <div className="space-y-3">
+                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200/80 text-xs font-black tracking-wider uppercase shadow-2xs">
+                  <Calendar size={14} className="text-emerald-600" />
+                  <span>Logistics, Venue & Attendance</span>
+                </div>
+
+                <div className="bg-gradient-to-br from-emerald-50/40 via-teal-50/20 to-white border-2 border-emerald-100 rounded-2xl p-5 md:p-6 shadow-xs space-y-4">
+                  
+                  {/* Date & Location Grid */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="flex items-center gap-2 text-[11px] font-black text-emerald-950 uppercase tracking-wider mb-2">
+                        <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
+                        <span>Date & Start Time</span>
+                        <span className="text-rose-500">*</span>
+                      </label>
+                      <div className="relative">
+                        <div className="absolute left-3.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center pointer-events-none">
+                          <Clock size={15} />
+                        </div>
+                        <input
+                          type="datetime-local"
+                          required
+                          value={editFormData.date}
+                          onChange={(e) => setEditFormData({ ...editFormData, date: e.target.value })}
+                          className="w-full bg-white border-2 border-emerald-100/90 hover:border-emerald-300 focus:border-emerald-600 focus:ring-4 focus:ring-emerald-500/15 rounded-xl pl-12 pr-4 py-3 text-sm text-slate-900 font-bold transition-all shadow-2xs"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="flex items-center gap-2 text-[11px] font-black text-sky-950 uppercase tracking-wider mb-2">
+                        <span className="w-2 h-2 rounded-full bg-sky-500"></span>
+                        <span>Location / Venue</span>
+                        <span className="text-rose-500">*</span>
+                      </label>
+                      <div className="relative">
+                        <div className="absolute left-3.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg bg-sky-100 text-sky-700 flex items-center justify-center pointer-events-none">
+                          <MapPin size={15} />
+                        </div>
+                        <input
+                          type="text"
+                          required
+                          placeholder="e.g. Auditorium / Main Hall"
+                          value={editFormData.location}
+                          onChange={(e) => setEditFormData({ ...editFormData, location: e.target.value })}
+                          className="w-full bg-white border-2 border-sky-100/90 hover:border-sky-300 focus:border-sky-600 focus:ring-4 focus:ring-sky-500/15 rounded-xl pl-12 pr-4 py-3 text-sm text-slate-900 font-bold transition-all shadow-2xs"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Capacity, Access Mode, and Status Grid */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div>
+                      <label className="flex items-center gap-2 text-[11px] font-black text-amber-950 uppercase tracking-wider mb-2">
+                        <span className="w-2 h-2 rounded-full bg-amber-500"></span>
+                        <span>Attendee Capacity</span>
+                      </label>
+                      <div className="relative">
+                        <div className="absolute left-3.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center pointer-events-none">
+                          <Users size={15} />
+                        </div>
+                        <input
+                          type="number"
+                          min="1"
+                          value={editFormData.capacity}
+                          onChange={(e) => setEditFormData({ ...editFormData, capacity: e.target.value })}
+                          className="w-full bg-white border-2 border-amber-100/90 hover:border-amber-300 focus:border-amber-600 focus:ring-4 focus:ring-amber-500/15 rounded-xl pl-12 pr-4 py-3 text-sm text-slate-900 font-bold transition-all shadow-2xs"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="flex items-center gap-2 text-[11px] font-black text-blue-950 uppercase tracking-wider mb-2">
+                        <span className="w-2 h-2 rounded-full bg-blue-500"></span>
+                        <span>Access Mode</span>
+                      </label>
+                      <div className="relative">
+                        <select
+                          value={editFormData.type}
+                          onChange={(e) => setEditFormData({ ...editFormData, type: e.target.value })}
+                          className="w-full appearance-none bg-white border-2 border-blue-100/90 hover:border-blue-300 focus:border-blue-600 rounded-xl px-4 py-3 pr-10 text-sm text-slate-900 font-bold cursor-pointer shadow-2xs transition-all"
+                        >
+                          <option value="register">🎟️ Registration Required</option>
+                          <option value="open">🌐 Open for All</option>
+                        </select>
+                        <ChevronDown size={16} className="absolute right-4 top-1/2 -translate-y-1/2 text-blue-500 pointer-events-none" />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="flex items-center gap-2 text-[11px] font-black text-slate-950 uppercase tracking-wider mb-2">
+                        <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
+                        <span>Event Status</span>
+                      </label>
+                      <div className="relative">
+                        <select
+                          value={editFormData.status}
+                          onChange={(e) => setEditFormData({ ...editFormData, status: e.target.value })}
+                          className="w-full appearance-none bg-white border-2 border-slate-200 hover:border-slate-400 focus:border-blue-600 rounded-xl px-4 py-3 pr-10 text-sm text-slate-900 font-bold cursor-pointer shadow-2xs transition-all"
+                        >
+                          <option value="Ongoing">🟢 Ongoing</option>
+                          <option value="postponed">🟡 Postponed</option>
+                          <option value="completed">⚪ Completed</option>
+                        </select>
+                        <ChevronDown size={16} className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" />
+                      </div>
+                    </div>
+                  </div>
+
+                </div>
+              </div>
+
+              {/* Section 3: Promotional Poster Artwork (Creative Violet & Rose Studio Theme) */}
+              <div className="space-y-3">
+                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-purple-50 text-purple-800 border border-purple-200/80 text-xs font-black tracking-wider uppercase shadow-2xs">
+                  <ImageIcon size={14} className="text-purple-600" />
+                  <span>Promotional Poster Artwork</span>
+                </div>
+
+                <div className="bg-gradient-to-br from-purple-50/50 via-fuchsia-50/20 to-white border-2 border-purple-100 rounded-2xl p-5 md:p-6 shadow-xs">
+                  
+                  {posterPreview ? (
+                    <div className="flex flex-col sm:flex-row items-center gap-5 bg-white p-4 rounded-2xl border-2 border-purple-100 shadow-xs">
+                      <div className="relative w-full sm:w-48 h-32 rounded-xl overflow-hidden shadow-md border border-purple-100 shrink-0">
+                        <img 
+                          src={posterPreview} 
+                          alt="Banner Preview" 
+                          className="w-full h-full object-cover" 
+                        />
+                        <div className="absolute bottom-2 left-2 px-2.5 py-0.5 rounded-md bg-black/65 backdrop-blur-md text-white text-[10px] font-black uppercase tracking-wider">
+                          Active Preview
+                        </div>
+                      </div>
+
+                      <div className="flex-1 space-y-2.5 text-center sm:text-left">
+                        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-black bg-purple-100 text-purple-700">
+                          ✨ {editFormData.poster ? "New File Ready" : "Current Event Banner"}
+                        </div>
+                        <p className="text-xs font-bold text-slate-800 truncate max-w-xs">
+                          {editFormData.poster ? editFormData.poster.name : "High Resolution Promotional Graphic"}
+                        </p>
+                        <p className="text-[11px] text-slate-400">
+                          {editFormData.poster ? "File ready to be saved with event details." : "Upload a replacement image to update the banner."}
+                        </p>
+
+                        <div className="relative inline-block">
+                          <input
+                            type="file"
+                            accept="image/*"
+                            onChange={(e) => {
+                              if (e.target.files && e.target.files[0]) {
+                                const file = e.target.files[0];
+                                setEditFormData({ ...editFormData, poster: file });
+                                setPosterPreview(URL.createObjectURL(file));
+                              }
+                            }}
+                            className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
+                          />
+                          <button
+                            type="button"
+                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-md shadow-purple-500/25 hover:opacity-95 transition-all pointer-events-none"
+                          >
+                            <Camera size={14} /> Change Poster Image
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="relative border-2 border-dashed border-purple-300 hover:border-purple-600 bg-white hover:bg-purple-50/40 rounded-2xl p-7 text-center cursor-pointer transition-all group shadow-2xs">
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={(e) => {
+                          if (e.target.files && e.target.files[0]) {
+                            const file = e.target.files[0];
+                            setEditFormData({ ...editFormData, poster: file });
+                            setPosterPreview(URL.createObjectURL(file));
+                          }
+                        }}
+                        className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                      />
+                      <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-purple-600 to-indigo-600 text-white flex items-center justify-center mx-auto mb-3 shadow-lg shadow-purple-500/25 group-hover:scale-105 transition-transform">
+                        <Camera size={26} />
+                      </div>
+                      <span className="block text-sm font-extrabold text-slate-800">
+                        Click or drag new banner image here
+                      </span>
+                      <span className="inline-block mt-2 px-3 py-1 rounded-full text-[11px] font-bold bg-purple-50 text-purple-700 border border-purple-200">
+                        PNG, JPG or WEBP • High-resolution 16:9 recommended
+                      </span>
+                    </div>
+                  )}
+
+                </div>
+              </div>
+
+              {/* Action Buttons & Security Guarantee */}
+              <div className="pt-4 border-t border-slate-100 space-y-3">
+                <div className="flex flex-col sm:flex-row gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setShowEditModal(false)}
+                    className="sm:w-36 bg-slate-100 hover:bg-slate-200 text-slate-700 py-3.5 px-5 rounded-2xl text-xs font-bold transition-all active:scale-[0.98] cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={savingEdit}
+                    className="flex-1 inline-flex items-center justify-center gap-2.5 bg-gradient-to-r from-[#031428] via-[#09356c] to-[#031428] hover:bg-blue-900 text-white py-4 px-6 rounded-2xl text-xs md:text-sm font-extrabold uppercase tracking-wider shadow-xl shadow-blue-950/25 active:scale-[0.98] transition-all disabled:opacity-50 cursor-pointer border border-blue-400/20"
+                  >
+                    <CheckCircle2 size={17} className="text-amber-400" />
+                    <span>{savingEdit ? "Updating Parameters..." : "Save Event Changes"}</span>
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-center gap-2 text-xs text-slate-500 font-medium pt-1">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                  <ShieldCheck size={14} className="text-emerald-600" />
+                  <span>Authorized Club Admin changes sync live to student calendars & feeds</span>
+                </div>
+              </div>
+
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================
+          3. CREATOR ADMIN QUESTION BUILDER MODAL (EXCLUSIVE)
       ======================================================== */}
       {showAdminBuilderModal && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
@@ -473,7 +933,7 @@ const EventDetail = () => {
               </div>
               <button 
                 onClick={() => setShowAdminBuilderModal(false)}
-                className="text-gray-400 hover:text-gray-600 p-1"
+                className="text-gray-400 hover:text-gray-600 p-1 cursor-pointer"
               >
                 <X size={20} />
               </button>
@@ -518,7 +978,7 @@ const EventDetail = () => {
                         onClick={() => {
                           setEditingCustomFields(editingCustomFields.filter((_, i) => i !== idx));
                         }}
-                        className="text-red-500 hover:text-red-700 p-1"
+                        className="text-red-500 hover:text-red-700 p-1 cursor-pointer"
                       >
                         <Trash2 size={16} />
                       </button>
@@ -549,7 +1009,7 @@ const EventDetail = () => {
                     { label: '', fieldType: 'select', options: ['S', 'M', 'L', 'XL'], required: true }
                   ]);
                 }}
-                className="w-full py-2.5 border-2 border-dashed border-blue-200 hover:border-blue-400 bg-blue-50/50 hover:bg-blue-50 text-blue-900 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5"
+                className="w-full py-2.5 border-2 border-dashed border-blue-200 hover:border-blue-400 bg-blue-50/50 hover:bg-blue-50 text-blue-900 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <Plus size={14} /> Add New Question
               </button>
@@ -560,7 +1020,7 @@ const EventDetail = () => {
               <button
                 type="button"
                 onClick={() => setShowAdminBuilderModal(false)}
-                className="flex-1 bg-gray-100 text-gray-700 py-2.5 rounded-xl text-xs font-bold hover:bg-gray-200"
+                className="flex-1 bg-gray-100 text-gray-700 py-2.5 rounded-xl text-xs font-bold hover:bg-gray-200 cursor-pointer"
               >
                 Cancel
               </button>
@@ -568,7 +1028,7 @@ const EventDetail = () => {
                 type="button"
                 onClick={handleSaveCustomQuestions}
                 disabled={savingFields}
-                className="flex-1 bg-[#031428] text-white py-2.5 rounded-xl text-xs font-bold hover:bg-blue-900 transition-colors disabled:opacity-50"
+                className="flex-1 bg-[#031428] text-white py-2.5 rounded-xl text-xs font-bold hover:bg-blue-900 transition-colors disabled:opacity-50 cursor-pointer"
               >
                 {savingFields ? "Saving Questions..." : "Save Questions"}
               </button>
