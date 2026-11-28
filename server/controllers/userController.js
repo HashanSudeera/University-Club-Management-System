@@ -1,11 +1,12 @@
 // import User model   
 import User from '../models/User.js'; 
+import bcrypt from "bcrypt";
 
 // Profile update function
 export const updateUserProfile = async (req, res) => {
   try {
     // catch Frontend data
-    const { firstName, lastName, phone, universityEmail, address } = req.body;
+    const { firstName, lastName, phone, universityEmail, address, password } = req.body;
     
     // grt logged user ID එක 
     const userId = req.body.userId; 
@@ -15,16 +16,24 @@ export const updateUserProfile = async (req, res) => {
     }
 
     // update Database   
-    const updatedUser = await User.findByIdAndUpdate(
-      userId,
-      {
+    const updateData = {
         firstName,
         lastName,
         phone,
         universityEmail,
         address
-      },
-      { new: true } // return Updated data
+      };
+
+    if (password && password.trim() !== "") {     //hash new password
+      const salt = await bcrypt.genSalt(10);
+      updateData.password = await bcrypt.hash(password, salt);
+    }
+
+    // update Database   
+    const updatedUser = await User.findByIdAndUpdate(
+      userId,
+      updateData, 
+      { new: true } 
     );
 
     if (!updatedUser) {

@@ -4,12 +4,10 @@ import toast, { Toaster } from "react-hot-toast";
 import { useAuth } from "../context/AuthContext";
 import Navbar from "../components/Navbar";
 
-// Base URL of the backend users API
 const API = "http://localhost:4000/api/users";
-// Max allowed size for the profile photo
 const MAX_PHOTO_MB = 2;
 
-/* ---------- small helper components ---------- */
+           //  small helper components 
 
 // Default profile icon, used when the user has no photo
 const DefaultAvatar = () => (
@@ -128,7 +126,7 @@ const PasswordInput = ({ name, value, onChange, show, onToggle, error, placehold
   </div>
 );
 
-/* ---------- main component ---------- */
+            //  main component 
 
 function UserProfile() {
   const { auth } = useAuth();
@@ -157,7 +155,7 @@ function UserProfile() {
   // Id of the logged-in user
   const userId = auth?.user?.id || auth?.user?._id;
 
-  /* Load the current user data from the backend */
+         //  Load the current user data from the backend 
   useEffect(() => {
     const fetchUserData = async () => {
       if (!userId) {
@@ -192,9 +190,9 @@ function UserProfile() {
 
     if (auth) fetchUserData();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [auth]);
+  }, [userId]);
 
-  /* ---------- handlers ---------- */
+               // handlers 
 
   // Update a text field and clear its error
   const handleChange = (e) => {
@@ -217,7 +215,7 @@ function UserProfile() {
     setErrors((prev) => ({ ...prev, [name]: "" }));
   };
 
-  /* Upload a new profile photo */
+        //Upload a new profile photo 
   const handlePhotoChange = async (e) => {
     const file = e.target.files?.[0];
     e.target.value = ""; // lets the user pick the same file again
@@ -272,7 +270,7 @@ function UserProfile() {
 
     const phoneDigits = formData.phone.replace(/\D/g, "");
     if (!phoneDigits) e.phone = "Phone number is required";
-    else if (phoneDigits.length < 9 || phoneDigits.length > 12) e.phone = "Enter a valid phone number";
+    else if (phoneDigits.length !== 10 ) e.phone = "Enter a valid phone number";
 
     if (passwords.newPassword || passwords.confirmPassword) {
       if (passwords.newPassword.length < 8) e.newPassword = "Use at least 8 characters";
@@ -309,7 +307,14 @@ function UserProfile() {
     try {
       const res = await axios.put(`${API}/update-profile`, payload, { withCredentials: true });
       if (res.status === 200) {
-        setSavedData({ ...formData });
+        const cleanData = {
+          firstName: payload.firstName,
+          lastName: payload.lastName,
+          phone: payload.phone,
+          address: payload.address,
+        };
+        setFormData(cleanData);
+        setSavedData(cleanData);
         setPasswords(emptyPw);
         setShowPw({ newPassword: false, confirmPassword: false });
         toast.success("Profile updated successfully");
@@ -330,10 +335,15 @@ function UserProfile() {
     setErrors({});
   };
 
-  /* values calculated from the state */
+  // values calculated from the state 
   const fullName = `${savedData.firstName} ${savedData.lastName}`.trim() || "Your name";
-  const hasChanges =
-    JSON.stringify(formData) !== JSON.stringify(savedData) || passwords.newPassword || passwords.confirmPassword;
+
+  //.trim()-ignore spaces
+  const hasChanges = Boolean(
+    Object.keys(formData).some((key) => formData[key].trim() !== savedData[key].trim()) ||
+    passwords.newPassword.trim() ||
+    passwords.confirmPassword.trim()
+    );
 
   // Profile completeness: how many of these items are filled
   const checklist = [
@@ -546,14 +556,14 @@ function UserProfile() {
                 type="button"
                 onClick={handleDiscard}
                 disabled={!hasChanges || saving}
-                className="rounded-full px-5 py-3 text-sm font-semibold text-[#52607A] transition hover:bg-[#F4F6FA] disabled:cursor-not-allowed disabled:opacity-40"
+                className="rounded-full px-5 py-3 text-sm font-semibold text-[#52607A] transition hover:bg-[#F4F6FA] disabled:cursor-not-allowed disabled:opacity-70"
               >
                 Discard changes
               </button>
               <button
                 type="submit"
-                disabled={saving || loading}
-                className="rounded-full bg-[#0B1F44] px-7 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-[#13306A] focus:outline-none focus:ring-4 focus:ring-[#0B1F44]/20 disabled:cursor-not-allowed disabled:opacity-60"
+                disabled={!hasChanges || saving || loading}
+                className="rounded-full bg-[#0B1F44] px-7 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-[#13306A] focus:outline-none focus:ring-4 focus:ring-[#0B1F44]/20 disabled:cursor-not-allowed disabled:opacity-75"
               >
                 {saving ? "Saving…" : "Save changes"}
               </button>
