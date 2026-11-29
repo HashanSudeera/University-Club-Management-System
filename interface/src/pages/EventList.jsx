@@ -88,6 +88,33 @@ const EventList = () => {
       setCancellingId(null);
     }
   };
+    // 100% Guaranteed Direct File Download to Computer's Downloads Folder
+  const handleDownloadTicket = (imageUrl, filename) => {
+    toast.loading("Preparing ticket download...", { id: "dl-ticket" });
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = img.width;
+      canvas.height = img.height;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(img, 0, 0);
+
+      const dataUrl = canvas.toDataURL("image/png");
+      const link = document.createElement("a");
+      link.href = dataUrl;
+      link.download = filename || `Ticket-${filename || 'Pass'}.png`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      toast.success("Ticket saved to your Downloads folder!", { id: "dl-ticket" });
+    };
+    img.onerror = () => {
+      window.open(imageUrl, '_blank');
+      toast.dismiss("dl-ticket");
+    };
+    img.src = imageUrl;
+  };
 
   return (
     <div className="min-h-screen bg-blue-50 font-sans flex flex-col">
@@ -478,19 +505,17 @@ const EventList = () => {
                                   <ExternalLink size={14} className="text-blue-700" />
                                   <span>View Event Details</span>
                                 </button>
-
-                                {/* Download Pass Button */}
+                               //Dawnload button
                                 {ticketUrl && (
-                                  <a
-                                    href={ticketUrl}
-                                    download={`Pass-${reg.eventReg_id}.png`}
-                                    className="inline-flex items-center gap-2 bg-gradient-to-r from-[#031428] via-[#092b52] to-[#031428] hover:bg-blue-900 text-white px-5 py-2.5 rounded-xl text-xs font-extrabold uppercase tracking-wider transition-all shadow-md active:scale-95 cursor-pointer"
-                                  >
-                                    <Download size={14} className="text-amber-400" />
-                                    <span>Download Pass</span>
-                                  </a>
-                                )}
-
+                                <button
+                                type="button"
+                              onClick={() => handleDownloadTicket(ticketUrl, `Pass-${reg.eventReg_id}.png`)}
+                              className="inline-flex items-center gap-2 bg-gradient-to-r from-[#031428] via-[#092b52] to-[#031428] hover:bg-blue-900 text-white px-5 py-2.5 rounded-xl text-xs font-extrabold uppercase tracking-wider transition-all shadow-md active:scale-95 cursor-pointer"
+                                 >
+                              <Download size={14} className="text-amber-400" />
+                             <span>Download Pass</span>
+                                 </button>
+                              )}
                                 {/* Cancel Registration Button */}
                                 <button
                                   type="button"

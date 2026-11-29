@@ -71,6 +71,7 @@ const EventDetail = () => {
     poster: null,
   });
   const [posterPreview, setPosterPreview] = useState(null);
+  const [deleting, setDeleting] = useState(false);
 
   // Check if current logged-in user is the creator Club Admin
   const isCreatorAdmin = auth?.role === 'Club Admin' && 
@@ -107,6 +108,62 @@ const EventDetail = () => {
     }
   }, [auth]);
 
+    // Direct File Download to Disk
+  const handleDownloadTicket = (imageUrl, filename) => {
+    toast.loading("Preparing ticket download...", { id: "dl-ticket" });
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = img.width;
+      canvas.height = img.height;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(img, 0, 0);
+
+      // Convert to Base64 image data URL (forces direct download on all browsers)
+      const dataUrl = canvas.toDataURL("image/png");
+      const link = document.createElement("a");
+      link.href = dataUrl;
+      link.download = filename || `Ticket-${event?.title || 'Pass'}.png`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      toast.success("Ticket saved to your Downloads folder!", { id: "dl-ticket" });
+    };
+    img.onerror = () => {
+      toast.error("Could not download ticket image.", { id: "dl-ticket" });
+    };
+    img.src = imageUrl;
+  };
+
+  // Admin: Delete Event
+  const handleDeleteEvent = async () => {
+    const confirmDelete = window.confirm(
+      "Are you sure you want to permanently delete this event? This action cannot be undone and will delete all attendee passes."
+    );
+    if (!confirmDelete) return;
+
+    setDeleting(true);
+    try {
+      const res = await axios.delete(`http://localhost:4000/api/events/${id}`, {
+        headers: { Authorization: `Bearer ${auth?.accessToken}` },
+        withCredentials: true,
+      });
+
+      if (res.data.success) {
+        toast.success("Event deleted successfully!");
+        navigate('/events');
+      } else {
+        toast.error(res.data.message || "Failed to delete event.");
+      }
+    } catch (err) {
+      console.error(err);
+      toast.error(err.response?.data?.message || "Error deleting event.");
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   // Open Edit Modal with Pre-populated Values
   const handleOpenEditModal = () => {
     if (!event) return;
@@ -142,7 +199,10 @@ const EventDetail = () => {
           event_id: event.event_id, 
           addons: formAddons 
         },
-        { withCredentials: true }
+        { 
+          headers: { Authorization: `Bearer ${auth?.accessToken}` },
+          withCredentials: true 
+        }
       );
 
       if (res.data.success) {
@@ -168,7 +228,10 @@ const EventDetail = () => {
       const res = await axios.put(
         `http://localhost:4000/api/events/${id}`,
         { custom_fields: editingCustomFields },
-        { withCredentials: true }
+        { 
+          headers: { Authorization: `Bearer ${auth?.accessToken}` },
+          withCredentials: true 
+        }
       );
 
       if (res.data.success) {
@@ -208,8 +271,11 @@ const EventDetail = () => {
         `http://localhost:4000/api/events/${id}`,
         formData,
         {
+          headers: { 
+            'Content-Type': 'multipart/form-data',
+            Authorization: `Bearer ${auth?.accessToken}`
+          },
           withCredentials: true,
-          headers: { 'Content-Type': 'multipart/form-data' },
         }
       );
 
@@ -325,7 +391,7 @@ const EventDetail = () => {
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2.5">
-                        {/* Edit Event Details Button */}
+                        {/* 1. Edit Event Details Button */}
                         <button
                           onClick={handleOpenEditModal}
                           className="inline-flex items-center gap-1.5 bg-white text-blue-950 border border-blue-200 px-3.5 py-2 rounded-lg text-xs font-bold hover:bg-blue-50 transition-all shadow-xs cursor-pointer"
@@ -334,7 +400,7 @@ const EventDetail = () => {
                           Edit Event Details
                         </button>
 
-                        {/* Customize Questions Button */}
+                        {/* 2. Customize Questions Button */}
                         <button
                           onClick={() => setShowAdminBuilderModal(true)}
                           className="inline-flex items-center gap-1.5 bg-white text-gray-700 border border-gray-200 px-3.5 py-2 rounded-lg text-xs font-bold hover:bg-gray-50 transition-all shadow-xs cursor-pointer"
@@ -343,13 +409,37 @@ const EventDetail = () => {
                           Customize Form Questions ({event.custom_fields?.length || 0})
                         </button>
 
-                        {/* View Participants Button */}
+                        {/* 3. View Participants Button (Single Clean Copy) */}
                         <button
                           onClick={() => navigate(`/events/${id}/participants`)}
                           className="inline-flex items-center gap-1.5 bg-[#031428] text-white px-3.5 py-2 rounded-lg text-xs font-bold hover:bg-blue-900 transition-all shadow-xs cursor-pointer"
                         >
                           <Users size={14} className="text-amber-300" />
                           View Attendee Roster ({event.participants?.length || 0})
+                        </button>
+
+                        {/* 4. Executive Danger Action: Delete Event */}
+                        <button
+                          type="button"
+                          onClick={handleDeleteEvent}
+                          disabled={deleting}
+                          className="group inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-bold bg-white text-rose-700 border border-rose-200/90 hover:bg-rose-600 hover:text-white hover:border-rose-600 hover:shadow-sm active:scale-95 transition-all duration-200 cursor-pointer disabled:opacity-50 disabled:pointer-events-none"
+                          title="Permanently remove this event"
+                        >
+                          {deleting ? (
+                            <>
+                              <span className="w-3.5 h-3.5 border-2 border-rose-600 border-t-transparent rounded-full animate-spin group-hover:border-white group-hover:border-t-transparent" />
+                              <span>Deleting...</span>
+                            </>
+                          ) : (
+                            <>
+                              <Trash2 
+                                size={14} 
+                                className="text-rose-500 group-hover:text-white group-hover:rotate-12 transition-transform duration-200 shrink-0" 
+                              />
+                              <span>Delete Event</span>
+                            </>
+                          )}
                         </button>
                       </div>
                     </div>
@@ -368,7 +458,7 @@ const EventDetail = () => {
                     </div>
                   )}
 
-                  {/* Success State with Pass & Download Button */}
+                  {/* Success State with Pass & Direct Blob Download Button */}
                   {registered && (
                     <div className="mt-4 p-6 bg-green-50 border border-green-200 rounded-2xl text-center space-y-4">
                       <div>
@@ -384,13 +474,13 @@ const EventDetail = () => {
                             className="mx-auto rounded-xl shadow-md border border-gray-200 max-w-sm w-full"
                           />
                           <div>
-                            <a
-                              href={`http://localhost:4000${ticket}`}
-                              download={`Pass-${event.title}.png`}
-                              className="inline-flex items-center gap-2 bg-[#031428] text-white px-5 py-2.5 rounded-xl text-xs font-bold hover:bg-blue-900 transition-colors shadow-sm"
+                            <button
+                              type="button"
+                              onClick={() => handleDownloadTicket(`http://localhost:4000${ticket}`, `Pass-${event.title || 'Event'}.png`)}
+                              className="inline-flex items-center gap-2 bg-[#031428] text-white px-5 py-2.5 rounded-xl text-xs font-bold hover:bg-blue-900 transition-all shadow-sm active:scale-95 cursor-pointer"
                             >
                               <Download size={15} /> Download Ticket Pass
-                            </a>
+                            </button>
                           </div>
                         </div>
                       )}
@@ -525,11 +615,10 @@ const EventDetail = () => {
                           onChange={(e) => setFormAddons({ ...formAddons, academicYear: e.target.value })}
                           className="w-full appearance-none bg-white border border-slate-200 rounded-xl pl-11 pr-10 py-3 text-sm text-slate-900 font-semibold focus:outline-none focus:border-blue-600 focus:ring-4 focus:ring-blue-600/10 cursor-pointer transition-all shadow-2xs"
                         >
-                          <option value="1st Year">1st Year (Freshman)</option>
-                          <option value="2nd Year">2nd Year (Sophomore)</option>
-                          <option value="3rd Year">3rd Year (Junior)</option>
-                          <option value="4th Year">4th Year (Senior)</option>
-                          <option value="Postgraduate">Postgraduate / Masters</option>
+                          <option value="1st Year">1st Year</option>
+                          <option value="2nd Year">2nd Year</option>
+                          <option value="3rd Year">3rd Year</option>
+                          <option value="4th Year">4th Year</option>
                         </select>
                         <ChevronDown size={16} className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
                       </div>
@@ -622,15 +711,11 @@ const EventDetail = () => {
         <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4 md:p-6 overflow-y-auto">
           <div className="bg-white rounded-3xl max-w-3xl w-full overflow-hidden shadow-[0_25px_70px_rgba(3,20,40,0.45)] border border-slate-100 my-8 animate-in fade-in zoom-in-95 duration-200">
             
-            {/* Executive Hero Banner with Radiant Ambient Theme */}
+            {/* Executive Hero Banner */}
             <div className="bg-gradient-to-br from-[#051329] via-[#09254d] to-[#1e1b4b] text-white p-7 md:p-9 relative border-b border-white/10 overflow-hidden">
-              
-              {/* Colorful Ambient Glow Orbs */}
               <div className="absolute top-0 right-0 -mr-16 -mt-16 w-64 h-64 bg-cyan-400/20 rounded-full blur-3xl pointer-events-none" />
               <div className="absolute bottom-0 left-1/4 -mb-12 w-52 h-52 bg-amber-400/15 rounded-full blur-3xl pointer-events-none" />
-              <div className="absolute top-1/2 left-2/3 w-40 h-40 bg-indigo-500/20 rounded-full blur-2xl pointer-events-none" />
 
-              {/* Frosted Glass Close Button */}
               <button 
                 onClick={() => setShowEditModal(false)}
                 className="absolute top-6 right-6 w-9 h-9 rounded-full bg-white/10 hover:bg-white/25 text-slate-300 hover:text-white flex items-center justify-center transition-all cursor-pointer shadow-sm border border-white/10"
@@ -638,13 +723,11 @@ const EventDetail = () => {
                 <X size={18} />
               </button>
 
-              {/* Glowing Organizer Pill Tag */}
               <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-[11px] font-black uppercase tracking-wider bg-gradient-to-r from-amber-400/20 via-orange-400/15 to-amber-500/20 text-amber-300 border border-amber-400/40 backdrop-blur-md mb-3 shadow-sm">
                 <SlidersHorizontal size={13} className="text-amber-400" />
                 <span>Authorized Organizer Studio</span>
               </div>
 
-              {/* Distinctive Dual-Tone Title */}
               <h2 className="text-2xl md:text-3xl font-black tracking-tight leading-tight">
                 <span className="text-white">Edit Event </span>
                 <span className="text-transparent bg-clip-text bg-gradient-to-r from-amber-300 via-amber-200 to-sky-300">
@@ -652,7 +735,6 @@ const EventDetail = () => {
                 </span>
               </h2>
 
-              {/* Subtitle & Event Context Pill */}
               <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300/90 mt-2 font-medium">
                 <span>Refining schedule, venue & artwork for</span>
                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white/10 border border-white/15 text-amber-300 font-extrabold text-xs backdrop-blur-md shadow-xs">
@@ -664,7 +746,7 @@ const EventDetail = () => {
             {/* Modal Body Form */}
             <form onSubmit={handleUpdateEventSubmit} className="p-7 md:p-9 space-y-6 max-h-[72vh] overflow-y-auto">
 
-              {/* Section 1: Core Event Identity (Royal Sapphire / Blue Theme) */}
+              {/* Section 1: Core Event Identity */}
               <div className="space-y-3">
                 <div className="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-blue-50 text-blue-700 border border-blue-200/80 text-xs font-black tracking-wider uppercase shadow-2xs">
                   <Sparkles size={14} className="text-blue-600 animate-pulse" />
@@ -688,7 +770,7 @@ const EventDetail = () => {
                 </div>
               </div>
 
-              {/* Section 2: Logistics, Venue & Attendance (Emerald & Amber Theme) */}
+              {/* Section 2: Logistics, Venue & Attendance */}
               <div className="space-y-3">
                 <div className="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200/80 text-xs font-black tracking-wider uppercase shadow-2xs">
                   <Calendar size={14} className="text-emerald-600" />
@@ -803,7 +885,7 @@ const EventDetail = () => {
                 </div>
               </div>
 
-              {/* Section 3: Promotional Poster Artwork (Creative Violet & Rose Studio Theme) */}
+              {/* Section 3: Promotional Poster Artwork */}
               <div className="space-y-3">
                 <div className="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-purple-50 text-purple-800 border border-purple-200/80 text-xs font-black tracking-wider uppercase shadow-2xs">
                   <ImageIcon size={14} className="text-purple-600" />
@@ -887,7 +969,7 @@ const EventDetail = () => {
                 </div>
               </div>
 
-              {/* Action Buttons & Security Guarantee */}
+              {/* Action Buttons */}
               <div className="pt-4 border-t border-slate-100 space-y-3">
                 <div className="flex flex-col sm:flex-row gap-3">
                   <button

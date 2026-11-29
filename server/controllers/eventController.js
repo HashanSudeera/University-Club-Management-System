@@ -124,21 +124,31 @@ export const updateEvent = async (req, res) => {
 };
 
 // ==========================================
-// 5. DELETE EVENT
+// 5. DELETE EVENT (Creator Club Admin Only)
 // ==========================================
 export const deleteEvent = async (req, res) => {
   try {
     const { id } = req.params;
-    const deletedEvent = await Event.findByIdAndDelete(id);
 
-    if (!deletedEvent) {
+    const existingEvent = await Event.findById(id);
+    if (!existingEvent) {
       return res.status(404).json({ success: false, message: "Event not found" });
     }
 
-    // Also delete any registrations for this event
+    // Security: Only the admin who created this event can delete it
+    if (existingEvent.createdBy && existingEvent.createdBy.toString() !== req.user.id && req.user.role !== "Uni Admin") {
+      return res.status(403).json({
+        success: false,
+        message: "Access denied. Only the Club Admin who created this event can delete it.",
+      });
+    }
+
+    await Event.findByIdAndDelete(id);
+
+    // Clean up all registrations associated with this event
     await EventRegister.deleteMany({ event_id: id });
 
-    return res.status(200).json({ success: true, message: "Event deleted successfully" });
+    return res.status(200).json({ success: true, message: "Event and associated passes deleted successfully" });
   } catch (error) {
     return res.status(500).json({ success: false, message: error.message });
   }

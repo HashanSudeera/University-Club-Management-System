@@ -7,6 +7,7 @@ import {
   getAllEvents,
   getEventById,
   updateEvent,
+  deleteEvent,
   registerForEvent
 } from "../controllers/eventController.js";
 
@@ -19,6 +20,7 @@ router.get("/:id", getEventById);
 // Protected routes (Club Admin only)
 router.post("/create", verifyToken, verifyRole("Club Admin"), upload.single("poster"), createEvent);
 router.put("/:id", verifyToken, verifyRole("Club Admin"), upload.single("poster"), updateEvent);
+router.delete("/:id", verifyToken, verifyRole("Club Admin"), deleteEvent);
 router.post("/:eventId/register", verifyToken, registerForEvent);
 
 export default router;

@@ -134,22 +134,37 @@ const CreateEvent = () => {
                 </h2>
 
                 <form onSubmit={handleSubmit} className="space-y-5">
-                  {/* Event Name */}
-                  <div>
-                    <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1.5">
-                      Event Name *
-                    </label>
-                    <input
-                      type="text"
-                      name="eventName"
-                      required
-                      value={formData.eventName}
-                      onChange={handleChange}
-                      placeholder="e.g. Annual Tech Symposium 2026"
-                      className="w-full bg-[#E5E7EB] border-b-2 border-gray-600 px-4 py-3 rounded-t-md text-sm focus:outline-none focus:bg-gray-200 transition-colors"
-                    />
+                                   {/* Event Name & Organizing Club ID */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div className="sm:col-span-2">
+                      <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1.5">
+                        Event Name *
+                      </label>
+                      <input
+                        type="text"
+                        name="eventName"
+                        required
+                        value={formData.eventName}
+                        onChange={handleChange}
+                        placeholder="e.g. Annual Tech Symposium 2026"
+                        className="w-full bg-[#E5E7EB] border-b-2 border-gray-600 px-4 py-3 rounded-t-md text-sm focus:outline-none focus:bg-gray-200 transition-colors"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1.5">
+                        Organizing Club ID *
+                      </label>
+                      <input
+                        type="text"
+                        name="club_id"
+                        required
+                        value={formData.club_id}
+                        onChange={handleChange}
+                        placeholder="CLB-0001"
+                        className="w-full bg-[#E5E7EB] border-b-2 border-gray-600 px-4 py-3 rounded-t-md text-sm text-gray-800 font-mono font-bold focus:outline-none focus:bg-gray-200 transition-colors"
+                      />
+                    </div>
                   </div>
-
                   {/* Date & Location */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>

@@ -34,6 +34,35 @@ const MyRegistrations = () => {
     }
   }, [auth]);
 
+  // Direct File Download to Computer's Downloads Folder
+  const handleDownloadTicket = (imageUrl, filename) => {
+    toast.loading("Preparing ticket download...", { id: "dl-ticket" });
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = img.width;
+      canvas.height = img.height;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(img, 0, 0);
+
+      // Convert to Base64 image data URL (forces direct download on all browsers)
+      const dataUrl = canvas.toDataURL("image/png");
+      const link = document.createElement("a");
+      link.href = dataUrl;
+      link.download = filename || `Ticket-${filename || 'Pass'}.png`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      toast.success("Ticket saved to your Downloads folder!", { id: "dl-ticket" });
+    };
+    img.onerror = () => {
+      window.open(imageUrl, '_blank');
+      toast.dismiss("dl-ticket");
+    };
+    img.src = imageUrl;
+  };
+
   // Cancel a registration
   const handleCancel = async (regId) => {
     const confirmCancel = window.confirm("Are you sure you want to cancel this registration?");
@@ -46,7 +75,7 @@ const MyRegistrations = () => {
         withCredentials: true,
       });
 
-           // Remove the cancelled registration from UI
+      // Remove the cancelled registration from UI
       setRegistrations((prev) => prev.filter((item) => item._id !== regId));
       toast.success("Registration cancelled successfully.");
     } catch (err) {
@@ -159,16 +188,17 @@ const MyRegistrations = () => {
                           )}
                         </div>
 
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm text-gray-600">
+                        {/* Date & Location */}
+                        <div className="flex flex-wrap gap-4 text-xs text-gray-600">
                           {event?.date && (
-                            <div className="flex items-center gap-2">
-                              <Calendar size={15} className="text-blue-600 shrink-0" />
-                              <span>{new Date(event.date).toLocaleDateString("en-US", { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</span>
+                            <div className="flex items-center gap-1.5">
+                              <Calendar size={14} className="text-blue-600" />
+                              <span>{new Date(event.date).toLocaleString()}</span>
                             </div>
                           )}
                           {event?.location && (
-                            <div className="flex items-center gap-2">
-                              <MapPin size={15} className="text-blue-600 shrink-0" />
+                            <div className="flex items-center gap-1.5">
+                              <MapPin size={14} className="text-blue-600" />
                               <span>{event.location}</span>
                             </div>
                           )}
@@ -188,19 +218,20 @@ const MyRegistrations = () => {
                         {/* Action Buttons */}
                         <div className="flex flex-wrap gap-3 pt-2">
                           {ticketUrl && (
-                            <a
-                              href={ticketUrl}
-                              download={`Ticket-${reg.eventReg_id}.png`}
-                              className="inline-flex items-center gap-2 bg-[#031428] text-white px-4 py-2 rounded-lg text-xs font-semibold hover:bg-blue-900 transition-colors shadow-sm"
+                            <button
+                              type="button"
+                              onClick={() => handleDownloadTicket(ticketUrl, `Ticket-${reg.eventReg_id}.png`)}
+                              className="inline-flex items-center gap-2 bg-[#031428] text-white px-4 py-2 rounded-lg text-xs font-semibold hover:bg-blue-900 transition-all shadow-sm active:scale-95 cursor-pointer"
                             >
                               <Download size={14} /> Download Ticket
-                            </a>
+                            </button>
                           )}
 
                           <button
+                            type="button"
                             onClick={() => handleCancel(reg._id)}
                             disabled={cancellingId === reg._id}
-                            className="inline-flex items-center gap-2 bg-red-50 text-red-600 border border-red-200 px-4 py-2 rounded-lg text-xs font-semibold hover:bg-red-100 transition-colors disabled:opacity-50"
+                            className="inline-flex items-center gap-2 bg-red-50 text-red-600 border border-red-200 px-4 py-2 rounded-lg text-xs font-semibold hover:bg-red-100 transition-colors disabled:opacity-50 cursor-pointer"
                           >
                             <Trash2 size={14} />
                             {cancellingId === reg._id ? "Cancelling..." : "Cancel Registration"}
