@@ -4,10 +4,26 @@ import { useNavigate, Link } from "react-router-dom";
 import axios from "axios";
 import { useAuth } from "../../context/AuthContext.jsx";
 
-// Import components
 import TopNavbar from '../../components/Dashboard/TopNavbar.jsx';
 import SideNavbar from '../../components/Dashboard/SideNavbar.jsx';
-import SmallFullCalendar from '../../components/Dashboard/SmallCalendar.jsx'; 
+import SmallFullCalendar from '../../components/Dashboard/SmallCalendar.jsx';
+import MemberTierCard from '../../components/MemberTierCard.jsx';
+import { useAuth } from '../../context/AuthContext.jsx';
+
+const API_BASE_URL = 'http://localhost:4000';
+
+const getImageUrl = (path) => {
+  if (!path) return '';
+  if (
+    path.startsWith('http://') ||
+    path.startsWith('https://') ||
+    path.startsWith('/') ||
+    path.startsWith('data:')
+  ) {
+    return path;
+  }
+  return `${API_BASE_URL}/${path}`;
+};
 
 const ClubMemberDashboard = () => {
   const navigate = useNavigate();
@@ -113,12 +129,9 @@ const ClubMemberDashboard = () => {
       <TopNavbar />
 
       <div className="flex flex-1 flex-col md:flex-row overflow-hidden">
-        
-        {/* Left Navbar */}
         <SideNavbar />
 
         <div className="flex flex-1 flex-col lg:flex-row overflow-y-auto">
-          
           {/* Main Content Area */}
           <main className="flex-1 p-4 md:p-6 lg:p-8 order-1">
             <div className="max-w-5xl mx-auto space-y-6">
@@ -128,7 +141,9 @@ const ClubMemberDashboard = () => {
                 <h1 className="text-xl font-bold text-blue-900">
                   Welcome to <span className="text-blue-600">{auth?.user?.firstName || 'Dashboard'}</span> 👋
                 </h1>
-                <p className="text-xs text-blue-400 mt-0.5">Here is what's happening with your clubs today.</p>
+                <p className="text-xs text-blue-400 mt-0.5">
+                  Here is what&apos;s happening with your clubs today.
+                </p>
               </div>
 
               {/* Joined Clubs Section */}
@@ -191,13 +206,9 @@ const ClubMemberDashboard = () => {
             
             {/* FullCalendar Mini Widget */}
             <div className="max-w-md mx-auto lg:max-w-none">
-              <SmallFullCalendar 
-                events={calendarEvents}
-                onDateClick={handleDateSelection} 
-              />
+              <SmallFullCalendar events={calendarEvents} onDateClick={handleDateSelection} />
             </div>
 
-            {/* Upcoming Events Widget */}
             <div className="bg-blue-50 border border-blue-100 rounded-xl p-5 md:p-6 shadow-sm max-w-md mx-auto lg:max-w-none">
               <div className="flex justify-between items-center mb-5">
                 <h3 className="text-lg font-bold text-blue-600">Upcoming Events</h3>
@@ -252,9 +263,7 @@ const ClubMemberDashboard = () => {
                 View Calendar
               </button>
             </div>
-            
           </aside>
-          
         </div>
       </div>
     </div>

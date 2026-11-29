@@ -1,6 +1,14 @@
 import Event from "../models/Event.js";
 import EventRegister from "../models/EventRegister.js";
 import getNextSequence from "../utils/generateId.js";
+import Club from "../models/ClubPage.js";
+import { awardXP } from "../utils/gamification.js";
+import { recalculateClubGamification } from "../utils/clubGamification.js";
+import { defineAbilityFor, toClubSubject } from "../rbac/ability.js";
+import {
+  findEventByIdentifier,
+  performEventRegistration,
+} from "./eventRegisterController.js";
 
 // ==========================================
 // 1. CREATE EVENT
@@ -72,7 +80,7 @@ export const getAllEvents = async (req, res) => {
 // ==========================================
 export const getEventById = async (req, res) => {
   try {
-    const event = await Event.findById(req.params.id).populate("participants");
+    const event = await findEventByIdentifier(req.params.id);
     if (!event) {
       return res.status(404).json({ success: false, message: "Event not found" });
     }

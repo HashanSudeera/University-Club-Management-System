@@ -25,12 +25,17 @@ export const registerForEvent = async (req, res) => {
       event_id: existingEvent._id,
     });
 
-    if (existingRegistration) {
-      return res.status(400).json({
-        success: false,
-        message: "You have already registered for this event",
-      });
-    }
+  const currentCount = (existingEvent.participants ?? []).length;
+  if (
+    typeof existingEvent.capacity === "number" &&
+    existingEvent.capacity > 0 &&
+    currentCount >= existingEvent.capacity
+  ) {
+    return {
+      status: 400,
+      body: { success: false, message: "Event registration is full" },
+    };
+  }
 
     // Capacity check
     const currentCount = (existingEvent.participants ?? []).length;
@@ -80,11 +85,31 @@ export const registerForEvent = async (req, res) => {
       { new: true }
     );
 
-    return res.status(201).json({
+  return {
+    status: 201,
+    body: {
       success: true,
       message: "Successfully registered for the event",
       data: newRegistration,
-    });
+      reward,
+    },
+  };
+};
+
+export const registerForEvent = async (req, res) => {
+  try {
+    const { event_id, addons } = req.body || {};
+    const eventIdentifier = req.params.eventId || event_id;
+
+    if (!eventIdentifier) {
+      return res.status(400).json({
+        success: false,
+        message: "Event ID is required",
+      });
+    }
+
+    const result = await performEventRegistration(eventIdentifier, req.user.id, addons);
+    return res.status(result.status).json(result.body);
   } catch (error) {
     return res.status(500).json({
       success: false,

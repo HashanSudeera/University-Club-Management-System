@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { NavLink } from 'react-router-dom';
-import { useAuth } from "../../context/AuthContext";
+import { Can } from '@casl/react';
 
 import { 
   LayoutDashboard, 
@@ -11,14 +11,10 @@ import {
   PanelLeftOpen,
   UserCheck,
   Ticket
+  Trophy
 } from 'lucide-react';
 
 const SideNavbar = () => {
-
-  //add user auth
-  const { auth } = useAuth();
-
-
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
 
   const getLinkClassName = ({ isActive }) => `
@@ -65,14 +61,15 @@ const SideNavbar = () => {
           </span>
         </NavLink>
 
-        {auth?.role === 'Uni Admin' && (
-        <NavLink to="/ClubadminRequest" className={getLinkClassName}>
-          <UserCheck size={20} className="shrink-0" />
-          <span className={`text-[10px] md:text-large-body whitespace-nowrap ${!isSidebarOpen && 'md:hidden'}`}>
-            <span className="md:hidden">Request</span>
-            <span className="hidden md:inline">Club Admin Request</span>
-          </span>
-        </NavLink>)}
+        <Can I="manage" a="ClubAdminRequest">
+          <NavLink to="/ClubadminRequest" className={getLinkClassName}>
+            <UserCheck size={20} className="shrink-0" />
+            <span className={`text-[10px] md:text-large-body whitespace-nowrap ${!isSidebarOpen && 'md:hidden'}`}>
+              <span className="md:hidden">Request</span>
+              <span className="hidden md:inline">Club Admin Request</span>
+            </span>
+          </NavLink>
+        </Can>
         
         <NavLink to="/explore" className={getLinkClassName}>
           <Compass size={20} className="shrink-0" />
@@ -105,6 +102,13 @@ const SideNavbar = () => {
           </span>
         </NavLink>
 
+
+        <NavLink to="/ranking" className={getLinkClassName}>
+          <Trophy size={20} className="shrink-0" />
+          <span className={`text-[10px] md:text-large-body whitespace-nowrap ${!isSidebarOpen && 'md:hidden'}`}>
+            Ranking
+          </span>
+        </NavLink>
         
       </nav>
     </aside>

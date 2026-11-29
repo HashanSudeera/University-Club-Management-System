@@ -9,6 +9,7 @@ import { CalendarDays, Clock, MapPin, Sparkles } from 'lucide-react';
 // Layout Components
 import TopNavbar from '../components/Dashboard/TopNavbar.jsx';
 import SideNavbar from '../components/Dashboard/SideNavbar.jsx';
+import { Can } from '@casl/react';
 
 export default function EventCalendar() {
   const [events, setEvents] = useState([]);

@@ -1,4 +1,5 @@
-import User from '../models/User.js'; 
+import User from '../models/User.js';
+import { getGlobalRankStats } from '../utils/gamification.js';
 
 export const getUserStats = async (req, res) => {
     try {
@@ -8,13 +9,15 @@ export const getUserStats = async (req, res) => {
         // Club Admins & embers count
         const clubAdmins = await User.countDocuments({ role: 'Club Admin' });
         const clubMembers = await User.countDocuments({ role: 'Club Member' });
+        const rankStats = await getGlobalRankStats();
 
         res.status(200).json({
             success: true,
             data: {
                 totalUsers,
                 clubAdmins,
-                clubMembers
+                clubMembers,
+                rankStats
             }
         });
     } catch (error) {

@@ -43,9 +43,24 @@ const userSchema = new mongoose.Schema(
     clubs: [{
       type: mongoose.Schema.Types.ObjectId, //club array
       ref: 'Club'
-    }]
+    }],
+    xp: {
+      type: Number,
+      default: 0
+    },
+    tier: {
+      type: String,
+      enum: ['Bronze', 'Silver', 'Gold'],
+      default: 'Bronze'
+    }
   },
   { timestamps: true }
 );
+
+userSchema.pre("save", function () {
+  const safeXp = Math.max(0, Number(this.xp) || 0);
+  this.xp = safeXp;
+  this.tier = safeXp >= 650 ? "Gold" : safeXp >= 350 ? "Silver" : "Bronze";
+});
 
 export default mongoose.model("User", userSchema);

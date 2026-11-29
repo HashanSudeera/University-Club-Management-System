@@ -14,7 +14,6 @@ import clubRoutes from "./routes/club.js";
 import { startTicketCleanup } from "./utils/ticketCleanup.js";
 
 const app = express();
-app.use(express.json());
 app.use(
     cors({
         origin: "http://localhost:5173", //frontend URL
@@ -25,6 +24,7 @@ app.use(cookieParser());
 app.use(express.json());
 app.use("/tickets", express.static("tickets"));
 app.use("/uploads", express.static("uploads"));
+app.use(express.json({ limit: "10mb" }));
 
 //mmiddleware
 app.use((req, res, next) => {
