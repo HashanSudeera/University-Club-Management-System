@@ -10,6 +10,7 @@ import {
   PanelLeftClose, 
   PanelLeftOpen,
   UserCheck,
+  Ticket
   Trophy
 } from 'lucide-react';
 
@@ -93,6 +94,14 @@ const SideNavbar = () => {
             <span className="hidden md:inline">Announcements</span>
           </span>
         </NavLink>
+                <NavLink to="/events" className={getLinkClassName}>
+          <Ticket size={20} className="shrink-0" />
+          <span className={`text-[10px] md:text-large-body whitespace-nowrap ${!isSidebarOpen && 'md:hidden'}`}>
+            <span className="md:hidden">Events</span>
+            <span className="hidden md:inline">Events</span>
+          </span>
+        </NavLink>
+
 
         <NavLink to="/ranking" className={getLinkClassName}>
           <Trophy size={20} className="shrink-0" />

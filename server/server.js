@@ -11,6 +11,7 @@ import eventRegisterRoutes from "./routes/eventRegisterRoutes.js";
 import adminRoutes from './routes/admin.js';
 import clubadminRoutes from './routes/clubAdmin.js';
 import clubRoutes from "./routes/club.js";
+import { startTicketCleanup } from "./utils/ticketCleanup.js";
 
 const app = express();
 app.use(
@@ -20,6 +21,9 @@ app.use(
     })
 );
 app.use(cookieParser());
+app.use(express.json());
+app.use("/tickets", express.static("tickets"));
+app.use("/uploads", express.static("uploads"));
 app.use(express.json({ limit: "10mb" }));
 
 //mmiddleware
@@ -41,6 +45,7 @@ mongoose.connect(MONGO_URL)
     .then(() => {
         app.listen(PORT, () => {
             console.log(`listeneing on port ${PORT} & DB connected`);
+            startTicketCleanup();
         })
     })
     .catch((error) => {
