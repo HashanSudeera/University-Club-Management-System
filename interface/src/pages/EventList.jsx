@@ -17,7 +17,8 @@ import {
   ShieldCheck,
   Sparkles,
   Clock,
-  Copy
+  Copy,
+  Search
 } from 'lucide-react';
 import TopNavbar from '../components/Dashboard/TopNavbar.jsx';
 import SideNavbar from '../components/Dashboard/SideNavbar.jsx';
@@ -31,6 +32,10 @@ const EventList = () => {
   const [error, setError] = useState(null);
   const [cancellingId, setCancellingId] = useState(null);
 
+  // Search & Filter States
+  const [searchTerm, setSearchTerm] = useState('');
+  const [statusFilter, setStatusFilter] = useState('All');
+
   const navigate = useNavigate();
   const { auth } = useAuth();
 
@@ -40,7 +45,7 @@ const EventList = () => {
       setLoading(true);
       setError(null);
 
-      // 1. Fetch public events (never blocked by registrations)
+      // 1. Fetch public events
       try {
         const eventRes = await axios.get("http://localhost:4000/api/events/", {
           withCredentials: true,
@@ -69,26 +74,7 @@ const EventList = () => {
     fetchData();
   }, [auth]);
 
-  // Cancel registration
-  const handleCancelRegistration = async (regId) => {
-    if (!window.confirm("Are you sure you want to cancel this registration?")) return;
-
-    setCancellingId(regId);
-    try {
-      await axios.delete(`http://localhost:4000/api/eventRegisters/${regId}`, {
-        headers: { Authorization: `Bearer ${auth?.accessToken}` },
-        withCredentials: true,
-      });
-
-      setMyRegistrations((prev) => prev.filter((item) => item._id !== regId));
-      toast.success("Registration cancelled successfully.");
-    } catch (err) {
-      toast.error(err.response?.data?.message || "Failed to cancel registration.");
-    } finally {
-      setCancellingId(null);
-    }
-  };
-    // 100% Guaranteed Direct File Download to Computer's Downloads Folder
+  // Direct File Download to Computer's Downloads Folder
   const handleDownloadTicket = (imageUrl, filename) => {
     toast.loading("Preparing ticket download...", { id: "dl-ticket" });
     const img = new Image();
@@ -115,6 +101,51 @@ const EventList = () => {
     };
     img.src = imageUrl;
   };
+
+  // Cancel registration
+  const handleCancelRegistration = async (regId) => {
+    if (!window.confirm("Are you sure you want to cancel this registration?")) return;
+
+    setCancellingId(regId);
+    try {
+      await axios.delete(`http://localhost:4000/api/eventRegisters/${regId}`, {
+        headers: { Authorization: `Bearer ${auth?.accessToken}` },
+        withCredentials: true,
+      });
+
+      setMyRegistrations((prev) => prev.filter((item) => item._id !== regId));
+      toast.success("Registration cancelled successfully.");
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Failed to cancel registration.");
+    } finally {
+      setCancellingId(null);
+    }
+  };
+
+  // Filter events by Search keyword and Status pill
+  const filteredEvents = events.filter((evt) => {
+    const term = searchTerm.toLowerCase();
+    const matchesSearch = 
+      evt.title?.toLowerCase().includes(term) ||
+      evt.location?.toLowerCase().includes(term) ||
+      evt.club_id?.toLowerCase().includes(term);
+
+    const matchesStatus = 
+      statusFilter === 'All' || 
+      evt.status?.toLowerCase() === statusFilter.toLowerCase();
+
+    return matchesSearch && matchesStatus;
+  });
+
+    // Live dynamic counter per status
+  const statusCounts = {
+    All: events.length,
+    Ongoing: events.filter((e) => e.status?.toLowerCase() === 'ongoing').length,
+    completed: events.filter((e) => e.status?.toLowerCase() === 'completed').length,
+    postponed: events.filter((e) => e.status?.toLowerCase() === 'postponed').length,
+  };
+
+  
 
   return (
     <div className="min-h-screen bg-blue-50 font-sans flex flex-col">
@@ -156,7 +187,7 @@ const EventList = () => {
               </div>
 
               {/* ========================================================
-                  PRETTY & MODERN TAB CONTROLS (WELL-SPACED)
+                  PRETTY & MODERN TAB CONTROLS
               ======================================================== */}
               <div className="flex items-center gap-3 bg-white p-1.5 rounded-xl border border-blue-100 shadow-sm w-fit">
                 
@@ -206,14 +237,150 @@ const EventList = () => {
                   TAB 1 CONTENT: EXPLORE EVENTS GRID
               ======================================================== */}
               {!loading && !error && activeTab === 'explore' && (
-                <div>
-                  {events.length === 0 ? (
+                <div className="space-y-6">
+
+                                   {/* ========================================================
+                      🌟 EXECUTIVE DISCOVERY & LIVE EVENT FILTER BAR
+                  ======================================================== */}
+                  <div className="bg-white/95 backdrop-blur-md rounded-2xl p-4 md:p-5 border border-slate-200/90 shadow-[0_4px_25px_rgba(3,20,40,0.04)] space-y-4">
+                    
+                    <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-4">
+                      
+                      {/* 1. High-Tech Search Input with Clear Button */}
+                      <div className="relative flex-1 group">
+                        <div className="absolute left-3.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center transition-transform group-focus-within:scale-105 pointer-events-none">
+                          <Search size={15} />
+                        </div>
+                        <input
+                          type="text"
+                          placeholder="Search campus events by name, hall, or club ID..."
+                          value={searchTerm}
+                          onChange={(e) => setSearchTerm(e.target.value)}
+                          className="w-full bg-slate-50/80 hover:bg-slate-50 border border-slate-200/90 rounded-2xl pl-13 pr-10 py-3 text-xs md:text-sm font-semibold text-slate-900 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-[#031428] focus:ring-4 focus:ring-blue-900/10 transition-all shadow-2xs font-sans"
+                        />
+                        {searchTerm && (
+                          <button
+                            type="button"
+                            onClick={() => setSearchTerm('')}
+                            className="absolute right-3.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-slate-200 hover:bg-slate-300 text-slate-600 flex items-center justify-center text-xs transition-colors cursor-pointer"
+                            title="Clear search"
+                          >
+                            ✕
+                          </button>
+                        )}
+                      </div>
+
+                      {/* 2. Executive Status Filter Pills with Live Indicators */}
+                      <div className="flex items-center gap-2 overflow-x-auto pb-1 lg:pb-0 shrink-0 scrollbar-none">
+                        
+                        {/* All Events Pill */}
+                        <button
+                          type="button"
+                          onClick={() => setStatusFilter('All')}
+                          className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-black tracking-wide transition-all duration-200 cursor-pointer shrink-0 shadow-xs active:scale-95 ${
+                            statusFilter === 'All'
+                              ? 'bg-[#031428] text-white shadow-md shadow-blue-950/20'
+                              : 'bg-slate-50 hover:bg-slate-100 text-slate-600 border border-slate-200/80'
+                          }`}
+                        >
+                          <Sparkles size={13} className={statusFilter === 'All' ? 'text-amber-400' : 'text-slate-400'} />
+                          <span>All Events</span>
+                          <span className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-extrabold ${
+                            statusFilter === 'All' ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-700'
+                          }`}>
+                            {statusCounts.All}
+                          </span>
+                        </button>
+
+                        {/* Ongoing Pill */}
+                        <button
+                          type="button"
+                          onClick={() => setStatusFilter('Ongoing')}
+                          className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-black tracking-wide transition-all duration-200 cursor-pointer shrink-0 shadow-xs active:scale-95 ${
+                            statusFilter === 'Ongoing'
+                              ? 'bg-emerald-600 text-white shadow-md shadow-emerald-700/20'
+                              : 'bg-emerald-50/70 hover:bg-emerald-100/70 text-emerald-800 border border-emerald-200/80'
+                          }`}
+                        >
+                          <span className={`w-2 h-2 rounded-full ${statusFilter === 'Ongoing' ? 'bg-white animate-pulse' : 'bg-emerald-500'}`} />
+                          <span>Ongoing</span>
+                          <span className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-extrabold ${
+                            statusFilter === 'Ongoing' ? 'bg-white/20 text-white' : 'bg-emerald-200/80 text-emerald-900'
+                          }`}>
+                            {statusCounts.Ongoing}
+                          </span>
+                        </button>
+
+                        {/* Postponed Pill */}
+                        <button
+                          type="button"
+                          onClick={() => setStatusFilter('postponed')}
+                          className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-black tracking-wide transition-all duration-200 cursor-pointer shrink-0 shadow-xs active:scale-95 ${
+                            statusFilter === 'postponed'
+                              ? 'bg-amber-600 text-white shadow-md shadow-amber-700/20'
+                              : 'bg-amber-50/70 hover:bg-amber-100/70 text-amber-800 border border-amber-200/80'
+                          }`}
+                        >
+                          <span className={`w-2 h-2 rounded-full ${statusFilter === 'postponed' ? 'bg-white' : 'bg-amber-500'}`} />
+                          <span>Postponed</span>
+                          <span className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-extrabold ${
+                            statusFilter === 'postponed' ? 'bg-white/20 text-white' : 'bg-amber-200/80 text-amber-900'
+                          }`}>
+                            {statusCounts.postponed}
+                          </span>
+                        </button>
+
+                        {/* Completed Pill */}
+                        <button
+                          type="button"
+                          onClick={() => setStatusFilter('completed')}
+                          className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-black tracking-wide transition-all duration-200 cursor-pointer shrink-0 shadow-xs active:scale-95 ${
+                            statusFilter === 'completed'
+                              ? 'bg-slate-700 text-white shadow-md'
+                              : 'bg-slate-100 hover:bg-slate-200/80 text-slate-700 border border-slate-200/80'
+                          }`}
+                        >
+                          <span className={`w-2 h-2 rounded-full ${statusFilter === 'completed' ? 'bg-white' : 'bg-slate-400'}`} />
+                          <span>Completed</span>
+                          <span className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-extrabold ${
+                            statusFilter === 'completed' ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-800'
+                          }`}>
+                            {statusCounts.completed}
+                          </span>
+                        </button>
+
+                      </div>
+                    </div>
+
+                    {/* Results Meta Banner (Shows when searching or filtering) */}
+                    {(searchTerm || statusFilter !== 'All') && (
+                      <div className="flex items-center justify-between text-xs text-slate-500 pt-2 border-t border-slate-100 font-medium">
+                        <span>
+                          Showing <strong className="text-slate-900">{filteredEvents.length}</strong> matching {filteredEvents.length === 1 ? 'event' : 'events'}
+                          {searchTerm && <> for "<strong className="text-blue-900">{searchTerm}</strong>"</>}
+                          {statusFilter !== 'All' && <> with status <strong className="capitalize text-slate-900">{statusFilter}</strong></>}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => { setSearchTerm(''); setStatusFilter('All'); }}
+                          className="text-xs font-bold text-blue-600 hover:underline cursor-pointer"
+                        >
+                          Reset Filters
+                        </button>
+                      </div>
+                    )}
+
+                  </div>
+
+                  {filteredEvents.length === 0 ? (
                     <div className="bg-white rounded-2xl border border-blue-100 p-12 text-center text-gray-500">
-                      No events currently scheduled. Check back soon!
+                      {events.length === 0 
+                        ? "No events currently scheduled. Check back soon!" 
+                        : "No events match your search or filter."}
                     </div>
                   ) : (
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                      {events.map((event) => (
+                      {filteredEvents.map((event) => (
                         <div
                           key={event._id}
                           onClick={() => navigate(`/events/${event._id}`)}
@@ -325,16 +492,12 @@ const EventList = () => {
                             key={reg._id}
                             className="bg-white rounded-3xl border border-slate-200/90 shadow-sm hover:shadow-xl transition-all duration-300 overflow-hidden flex flex-col lg:flex-row relative group"
                           >
-                            {/* Iconic Ticket Cutout Notches (Desktop Only) */}
+                            {/* Iconic Ticket Cutout Notches */}
                             <div className="hidden lg:block absolute left-[280px] -top-3.5 w-7 h-7 rounded-full bg-blue-50 border-b-2 border-slate-200 z-10" />
                             <div className="hidden lg:block absolute left-[280px] -bottom-3.5 w-7 h-7 rounded-full bg-blue-50 border-t-2 border-slate-200 z-10" />
 
-                            {/* ========================================================
-                                LEFT STUB: VIP TICKET IDENTITY & QR CODE
-                            ======================================================== */}
+                            {/* LEFT STUB: VIP TICKET IDENTITY & QR CODE */}
                             <div className="w-full lg:w-[280px] shrink-0 bg-gradient-to-br from-[#031428] via-[#07244a] to-[#04162e] text-white p-6 flex flex-col items-center justify-between relative overflow-hidden">
-                              
-                              {/* Background Ambient Glow */}
                               <div className="absolute top-0 right-0 -mr-12 -mt-12 w-36 h-36 bg-blue-400/15 rounded-full blur-2xl pointer-events-none" />
 
                               {/* Pass Top Ribbon */}
@@ -389,15 +552,12 @@ const EventList = () => {
                               </div>
                             </div>
 
-                            {/* Perforated Separation Line */}
+                            {/* Perforated Line */}
                             <div className="hidden lg:block w-0 border-r-2 border-dashed border-slate-200/90 relative" />
 
-                            {/* ========================================================
-                                RIGHT BODY: EVENT MANIFEST & LOGISTICS
-                            ======================================================== */}
+                            {/* RIGHT BODY: EVENT MANIFEST & LOGISTICS */}
                             <div className="p-6 md:p-8 flex-1 flex flex-col justify-between space-y-5 bg-gradient-to-br from-white via-slate-50/40 to-blue-50/20">
                               
-                              {/* Top Manifest Tag */}
                               <div className="space-y-2">
                                 <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
                                   <div className="flex items-center gap-2">
@@ -414,7 +574,6 @@ const EventList = () => {
                                   </span>
                                 </div>
 
-                                {/* Event Title */}
                                 <h3 
                                   onClick={() => eventId && navigate(`/events/${eventId}`)}
                                   className="text-2xl md:text-3xl font-black text-[#031428] hover:text-blue-700 transition-colors cursor-pointer tracking-tight pt-1 leading-tight"
@@ -425,8 +584,6 @@ const EventList = () => {
 
                               {/* 3-Column Logistics Metrics Grid */}
                               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                                
-                                {/* Date & Schedule */}
                                 <div className="flex items-center gap-3 bg-white border border-slate-200/90 rounded-2xl p-3.5 shadow-2xs">
                                   <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
                                     <Calendar size={18} />
@@ -439,7 +596,6 @@ const EventList = () => {
                                   </div>
                                 </div>
 
-                                {/* Campus Venue */}
                                 <div className="flex items-center gap-3 bg-white border border-slate-200/90 rounded-2xl p-3.5 shadow-2xs">
                                   <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
                                     <MapPin size={18} />
@@ -452,7 +608,6 @@ const EventList = () => {
                                   </div>
                                 </div>
 
-                                {/* Gate Status */}
                                 <div className="flex items-center gap-3 bg-white border border-slate-200/90 rounded-2xl p-3.5 shadow-2xs sm:col-span-2 lg:col-span-1">
                                   <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
                                     <Clock size={18} />
@@ -464,10 +619,9 @@ const EventList = () => {
                                     </span>
                                   </div>
                                 </div>
-
                               </div>
 
-                              {/* Student Addons/Preferences Chips (if provided during registration) */}
+                              {/* Student Addons/Preferences */}
                               {reg.addons && Object.keys(reg.addons).length > 0 && (
                                 <div className="flex flex-wrap items-center gap-2 pt-1">
                                   <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mr-1">
@@ -495,8 +649,6 @@ const EventList = () => {
 
                               {/* Action Buttons Toolbar */}
                               <div className="flex flex-wrap items-center gap-3 pt-3 border-t border-slate-100">
-                                
-                                {/* View Event Details CTA */}
                                 <button
                                   type="button"
                                   onClick={() => eventId && navigate(`/events/${eventId}`)}
@@ -505,18 +657,18 @@ const EventList = () => {
                                   <ExternalLink size={14} className="text-blue-700" />
                                   <span>View Event Details</span>
                                 </button>
-                               //Dawnload button
+
                                 {ticketUrl && (
-                                <button
-                                type="button"
-                              onClick={() => handleDownloadTicket(ticketUrl, `Pass-${reg.eventReg_id}.png`)}
-                              className="inline-flex items-center gap-2 bg-gradient-to-r from-[#031428] via-[#092b52] to-[#031428] hover:bg-blue-900 text-white px-5 py-2.5 rounded-xl text-xs font-extrabold uppercase tracking-wider transition-all shadow-md active:scale-95 cursor-pointer"
-                                 >
-                              <Download size={14} className="text-amber-400" />
-                             <span>Download Pass</span>
-                                 </button>
-                              )}
-                                {/* Cancel Registration Button */}
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDownloadTicket(ticketUrl, `Pass-${reg.eventReg_id}.png`)}
+                                    className="inline-flex items-center gap-2 bg-gradient-to-r from-[#031428] via-[#092b52] to-[#031428] hover:bg-blue-900 text-white px-5 py-2.5 rounded-xl text-xs font-extrabold uppercase tracking-wider transition-all shadow-md active:scale-95 cursor-pointer"
+                                  >
+                                    <Download size={14} className="text-amber-400" />
+                                    <span>Download Pass</span>
+                                  </button>
+                                )}
+
                                 <button
                                   type="button"
                                   onClick={() => handleCancelRegistration(reg._id)}
@@ -526,7 +678,6 @@ const EventList = () => {
                                   <Trash2 size={14} />
                                   <span>{cancellingId === reg._id ? "Cancelling..." : "Cancel Registration"}</span>
                                 </button>
-
                               </div>
 
                             </div>
