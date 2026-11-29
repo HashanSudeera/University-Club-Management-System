@@ -148,6 +148,13 @@ export const cancelRegistration = async (req, res) => {
       return res.status(404).json({ success: false, message: "Registration not found" });
     }
 
+    // Only the student who booked it (or an Admin) can cancel
+    const isOwner = registration.user_id.toString() === req.user.id;
+    const isAdmin = req.user.role === 'Club Admin' || req.user.role === 'Uni Admin';
+    if (!isOwner && !isAdmin) {
+      return res.status(403).json({ success: false, message: "Access denied: You can only cancel your own registrations." });
+    }
+
     await Event.findByIdAndUpdate(
       registration.event_id,
       { $pull: { participants: registration.user_id } }
