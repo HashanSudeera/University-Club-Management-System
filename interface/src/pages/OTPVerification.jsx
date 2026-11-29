@@ -1,7 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, Link } from "react-router-dom";
-import { Mail, ShieldCheck } from "lucide-react";
-import { useAuth } from "../context/AuthContext";
+import { Mail, ShieldCheck, ClipboardPaste } from "lucide-react";
 import toast, { Toaster } from 'react-hot-toast'; // Import toast and Toaster
 
 // Import your new helper functions
@@ -11,7 +10,6 @@ import loginBg from '../assets/login.jpg';
 import Logo from "/clublink.svg";
 
 const OTPVerification = () => {
-  const { setAuth } = useAuth();
   const navigate = useNavigate();
 
   const [step, setStep] = useState(1);
@@ -22,6 +20,7 @@ const OTPVerification = () => {
 
   const [mousePos, setMousePos] = useState({ x: 0, y: 0 });
   const [isHovered, setIsHovered] = useState(false);
+  const inputRefs = useRef([]);
 
   useEffect(() => {
     let timerId;
@@ -127,17 +126,65 @@ const OTPVerification = () => {
     }
   };
 
+  const applyPastedOtp = (rawText) => {
+    const digits = String(rawText || "").replace(/\D/g, "").slice(0, 6);
+    if (!digits) return false;
+
+    const nextOtp = Array.from({ length: 6 }, (_, idx) => digits[idx] || "");
+    setOtp(nextOtp);
+    setError(null);
+
+    const focusIdx = Math.min(digits.length, 5);
+    inputRefs.current[focusIdx]?.focus();
+    return true;
+  };
+
   const handleOtpChange = (element, index) => {
-    if (isNaN(element.value)) return false;
-    setOtp([...otp.map((d, idx) => (idx === index ? element.value : d))]);
-    if (element.nextSibling && element.value) {
-      element.nextSibling.focus();
+    const raw = element.value;
+    if (raw.length > 1) {
+      applyPastedOtp(raw);
+      return;
+    }
+    if (raw && !/^\d$/.test(raw)) return;
+
+    setOtp((prev) => prev.map((d, idx) => (idx === index ? raw : d)));
+    if (raw && index < 5) {
+      inputRefs.current[index + 1]?.focus();
+    }
+  };
+
+  const handleOtpPaste = (e) => {
+    e.preventDefault();
+    const pasted = e.clipboardData?.getData("text") || "";
+    if (!applyPastedOtp(pasted)) {
+      toast.error("Clipboard does not contain numeric OTP digits.");
+    }
+  };
+
+  const handlePasteFromClipboard = async () => {
+    try {
+      if (!navigator.clipboard?.readText) {
+        toast.error("Clipboard access is unavailable. Use Ctrl+V inside the code boxes.");
+        return;
+      }
+      const clipText = await navigator.clipboard.readText();
+      if (applyPastedOtp(clipText)) {
+        toast.success("OTP code pasted!");
+      } else {
+        toast.error("No OTP digits found in clipboard.");
+      }
+    } catch {
+      toast.error("Clipboard permission denied. Press Ctrl+V in the first box.");
     }
   };
 
   const handleKeyDown = (e, index) => {
-    if (e.key === "Backspace" && !otp[index] && e.target.previousSibling) {
-      e.target.previousSibling.focus();
+    if (e.key === "Backspace" && !otp[index] && index > 0) {
+      inputRefs.current[index - 1]?.focus();
+    } else if (e.key === "ArrowLeft" && index > 0) {
+      inputRefs.current[index - 1]?.focus();
+    } else if (e.key === "ArrowRight" && index < 5) {
+      inputRefs.current[index + 1]?.focus();
     }
   };
 
@@ -271,16 +318,22 @@ const OTPVerification = () => {
                 </button>
               </div>
 
-              <form onSubmit={handleVerifySubmit} className="space-y-8">
+              <form onSubmit={handleVerifySubmit} className="space-y-6">
                 <div className="flex justify-between gap-2">
                   {otp.map((data, index) => (
                     <input
                       key={index}
+                      ref={(el) => {
+                        inputRefs.current[index] = el;
+                      }}
                       type="text"
+                      inputMode="numeric"
+                      autoComplete={index === 0 ? "one-time-code" : "off"}
                       name="otp"
-                      maxLength="1"
+                      maxLength={index === 0 ? 6 : 1}
                       value={data}
                       onChange={(e) => handleOtpChange(e.target, index)}
+                      onPaste={handleOtpPaste}
                       onKeyDown={(e) => handleKeyDown(e, index)}
                       onFocus={(e) => e.target.select()}
                       className="w-12 h-14 border-2 border-gray-300 rounded-xl text-center text-xl font-bold text-gray-800 bg-transparent outline-none focus:border-blue-500 focus:bg-blue-50 transition-all"

@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${safeTitle}</title>
+</head>
+<body style="margin:0; padding:0; background-color:#e6e8ec; font-family:'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color:#01152d;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#e6e8ec; padding:32px 16px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:580px; background-color:#ffffff; border-radius:20px; overflow:hidden; border:1px solid #b0b9c3; box-shadow:0 12px 32px rgba(0, 12, 26, 0.12);">
+
+          <!-- Top Brand Header -->
+          <tr>
+            <td style="background:linear-gradient(135deg, #000c1a 0%, #011d3f 100%); background-color:#011d3f; padding:28px 32px; text-align:center; border-bottom:4px solid #ffdf99;">
+              <div style="font-size:26px; font-weight:800; letter-spacing:0.5px; color:#ffdf99; line-height:1.2;">
+                Club Link
+              </div>
+              <div style="font-size:11px; font-weight:600; letter-spacing:1.6px; text-transform:uppercase; color:#b0b9c3; margin-top:6px;">
+                University Club Management System
+              </div>
+            </td>
+          </tr>
+
+          <!-- Body Content -->
+          <tr>
+            <td style="padding:34px 32px 28px 32px;">
+              
+              <h1 style="margin:0 0 14px 0; font-size:22px; font-weight:700; color:#011d3f; line-height:1.3;">
+                ${safeTitle}
+              </h1>
+
+              ${contentHtml}
+
+              ${
+                safeCtaText && safeCtaUrl
+                  ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin-top:26px;">
+                      <tr>
+                        <td align="center">
+                          <a href="${safeCtaUrl}" target="_blank" style="display:inline-block; background-color:#011d3f; color:#ffdf99; text-decoration:none; font-size:14px; font-weight:700; padding:13px 28px; border-radius:12px; border:1px solid #344a65;">
+                            ${safeCtaText}
+                          </a>
+                        </td>
+                      </tr>
+                    </table>`
+                  : ''
+              }
+            </td>
+          </tr>
+
+          <!-- Footer -->
+          <tr>
+            <td style="background-color:#f8fafc; padding:20px 32px; border-top:1px solid #e6e8ec; text-align:center;">
+              <p style="margin:0 0 6px 0; font-size:12px; color:#55687e; line-height:1.5;">
+                ${safeFooter}
+              </p>
+              <p style="margin:0; font-size:11px; color:#8a97a7;">
+                &copy; ${new Date().getFullYear()} <strong style="color:#011d3f;">Club Link University</strong>. All rights reserved.
+              </p>
+            </td>
+          </tr>
+
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>

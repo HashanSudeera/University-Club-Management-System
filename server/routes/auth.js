@@ -15,7 +15,7 @@ import {
   resetPassword,
 } from "../controllers/authController.js";
 
-import { registerMail , sendOTPMail } from '../controllers/mailer.js';
+import { sendOTPMail } from '../controllers/mailer.js';
 
 const router = express.Router();
 
@@ -34,7 +34,6 @@ router.post("/verifyOTP",verifyOTP);
 
 router.put("/resetpwd",resetPassword);
 
-router.post('/registermail',registerMail );
 router.post('/sendOTPMail',sendOTPMail );
 
 
