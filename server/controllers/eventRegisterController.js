@@ -1,3 +1,4 @@
+import mongoose from "mongoose";
 import EventRegister from "../models/EventRegister.js";
 import Event from "../models/Event.js";
 import getNextSequence from "../utils/generateId.js";
@@ -155,6 +156,116 @@ export const cancelRegistration = async (req, res) => {
     await EventRegister.findByIdAndDelete(regId);
 
     return res.status(200).json({ success: true, message: "Registration cancelled successfully" });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+// ==========================================
+// 5. LIVE QR VERIFICATION & CHECK-IN CONTROLLER
+// ==========================================
+export const verifyAndCheckIn = async (req, res) => {
+  try {
+    const { qrData, eventId } = req.body;
+
+    if (!qrData) {
+      return res.status(400).json({ success: false, message: "No QR code detected" });
+    }
+
+    // Extract regId from raw string or JSON payload
+    let regId = qrData;
+    try {
+      const parsed = JSON.parse(qrData);
+      if (parsed.regId) regId = parsed.regId;
+    } catch {
+      // Raw string format
+    }
+
+    regId = String(regId).trim().replace(/^#/, '');
+
+    // Lookup registration with populated event and user details
+    const registration = await EventRegister.findOne({ eventReg_id: regId })
+      .populate("user_id", "firstName lastName email studentId")
+      .populate("event_id");
+
+    if (!registration) {
+      return res.status(404).json({
+        success: false,
+        status: "INVALID",
+        message: "Invalid Pass: Registration not found in database.",
+      });
+    }
+
+    // 🔒 1. EVENT MISMATCH CHECK (Stops wrong-event check-in BEFORE marking checkedIn)
+    if (eventId) {
+      const orConditions = [{ event_id: eventId }];
+      if (mongoose.isValidObjectId(eventId)) {
+        orConditions.push({ _id: eventId });
+      }
+      const targetEvent = await Event.findOne({ $or: orConditions });
+
+      const registeredEventId = registration.event_id?._id || registration.event_id;
+      if (targetEvent && registeredEventId && registeredEventId.toString() !== targetEvent._id.toString()) {
+        const ticketEventTitle = registration.event_id?.title || "another event";
+        return res.status(400).json({
+          success: false,
+          status: "WRONG_EVENT",
+          message: `WRONG EVENT! This pass is registered for "${ticketEventTitle}", NOT for "${targetEvent.title}".`,
+          registration,
+        });
+      }
+    }
+
+    // 🔒 2. ANTI-FRAUD DUPLICATE CHECK: Deny if already checked in
+    if (registration.checkedIn) {
+      const timeStr = registration.checkedInAt 
+        ? new Date(registration.checkedInAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) 
+        : 'earlier';
+      return res.status(409).json({
+        success: false,
+        status: "DUPLICATE",
+        message: `DUPLICATE TICKET! Already used at ${timeStr} by ${registration.user_id?.firstName || 'Student'}. Multiple entries forbidden!`,
+        registration,
+      });
+    }
+
+    // ✅ 3. APPROVE FIRST-TIME ENTRY & SAVE
+    registration.checkedIn = true;
+    registration.checkedInAt = new Date();
+    await registration.save();
+
+    return res.status(200).json({
+      success: true,
+      status: "APPROVED",
+      message: `Access Granted! Welcome, ${registration.user_id?.firstName || 'Student'}!`,
+      registration,
+    });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+// ==========================================
+// 6. MANUAL CHECK-IN TOGGLE (TABLE CHECKBOX)
+// ==========================================
+export const toggleCheckInManual = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const registration = await EventRegister.findById(id)
+      .populate("user_id", "firstName lastName email studentId");
+
+    if (!registration) {
+      return res.status(404).json({ success: false, message: "Registration not found" });
+    }
+
+    registration.checkedIn = !registration.checkedIn;
+    registration.checkedInAt = registration.checkedIn ? new Date() : null;
+    await registration.save();
+
+    return res.status(200).json({
+      success: true,
+      message: registration.checkedIn ? "Attendee marked as checked in" : "Check-in reversed",
+      registration,
+    });
   } catch (error) {
     return res.status(500).json({ success: false, message: error.message });
   }

@@ -18,7 +18,11 @@ import {
   Filter,
   Eye,
   CheckCircle2,
-  ExternalLink
+  ExternalLink,
+  QrCode,
+  ShieldCheck,
+  ShieldAlert,
+  Clock
 } from 'lucide-react';
 import { 
   PieChart, 
@@ -28,7 +32,7 @@ import {
   Legend, 
   ResponsiveContainer 
 } from 'recharts';
-
+import { Html5Qrcode } from 'html5-qrcode';
 import TopNavbar from '../components/Dashboard/TopNavbar.jsx';
 import SideNavbar from '../components/Dashboard/SideNavbar.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -58,6 +62,14 @@ const EventParticipants = () => {
   const [error, setError] = useState(null);
   const [selectedTicketParticipant, setSelectedTicketParticipant] = useState(null);
 
+  // QR Scanner & Anti-Duplicate State
+  const [showScannerModal, setShowScannerModal] = useState(false);
+  const [scanResult, setScanResult] = useState(null);
+  const [manualCode, setManualCode] = useState('');
+  const [verifying, setVerifying] = useState(false);
+  const [cameraError, setCameraError] = useState(null);
+  const [scannerActive, setScannerActive] = useState(false);
+
   // Selected question for the analytics pie chart
   const [selectedField, setSelectedField] = useState('Academic Year');
 
@@ -75,7 +87,6 @@ const EventParticipants = () => {
         });
         setParticipants(partRes.data.data || []);
 
-        // Default selected field to the first custom question if available
         if (eventRes.data.data?.custom_fields?.length > 0) {
           setSelectedField(eventRes.data.data.custom_fields[0].label);
         }
@@ -91,7 +102,168 @@ const EventParticipants = () => {
     }
   }, [id, auth]);
 
-  // Extract all available questions for analytics (Standard + Custom Admin Questions + Discovered Addons)
+  // Audio Confirmation Chime (Web Audio API)
+  const playChime = (isSuccess) => {
+    try {
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.type = isSuccess ? 'sine' : 'sawtooth';
+      osc.frequency.setValueAtTime(isSuccess ? 880 : 220, ctx.currentTime);
+      gain.gain.setValueAtTime(0.12, ctx.currentTime);
+      osc.start();
+      osc.stop(ctx.currentTime + (isSuccess ? 0.25 : 0.45));
+    } catch (e) {}
+  };
+
+  // Verify Scanned QR Payload against Backend
+  const handleVerifyPayload = async (rawCode) => {
+    if (!rawCode || verifying) return;
+    setVerifying(true);
+
+    try {
+      const res = await axios.post(
+        "http://localhost:4000/api/eventRegisters/verify-checkin",
+        { qrData: rawCode, eventId: id },
+        {
+          headers: { Authorization: `Bearer ${auth?.accessToken}` },
+          withCredentials: true,
+        }
+      );
+
+      playChime(true);
+      setScanResult({
+        status: 'APPROVED',
+        message: res.data.message,
+        registration: res.data.registration,
+      });
+
+      // Update local participants table in real-time
+      setParticipants((prev) =>
+        prev.map((p) => (p._id === res.data.registration._id ? res.data.registration : p))
+      );
+    } catch (err) {
+      playChime(false);
+      const errData = err.response?.data;
+      setScanResult({
+        status: errData?.status || 'INVALID',
+        message: errData?.message || 'Check-in validation failed.',
+        registration: errData?.registration || null,
+      });
+    } finally {
+      setVerifying(false);
+    }
+  };
+
+  // Camera Engine (Clean, Robust Initialization)
+  const startCamera = async () => {
+    setCameraError(null);
+    setScannerActive(false);
+
+    // Clean up any existing scanner instance first
+    if (window._activeQrScanner) {
+      try {
+        await window._activeQrScanner.stop();
+        window._activeQrScanner.clear();
+      } catch (e) {}
+      window._activeQrScanner = null;
+    }
+
+    try {
+      const readerEl = document.getElementById("reader");
+      if (!readerEl) return;
+
+      const html5QrCode = new Html5Qrcode("reader");
+      window._activeQrScanner = html5QrCode;
+
+      const config = {
+        fps: 10,
+        qrbox: { width: 250, height: 250 },
+      };
+
+      // 1. Check for real camera devices
+      let cameraId = null;
+      try {
+        const devices = await Html5Qrcode.getCameras();
+        if (devices && devices.length > 0) {
+          cameraId = devices[0].id;
+        }
+      } catch (e) {}
+
+      if (cameraId) {
+        await html5QrCode.start(
+          cameraId,
+          config,
+          (decodedText) => {
+            handleVerifyPayload(decodedText);
+          },
+          () => {}
+        );
+      } else {
+        // Fallback to basic video stream for permission prompt
+        await html5QrCode.start(
+          { facingMode: "user" },
+          config,
+          (decodedText) => {
+            handleVerifyPayload(decodedText);
+          },
+          () => {}
+        );
+      }
+
+      setScannerActive(true);
+    } catch (err) {
+      console.error("Camera start error:", err);
+      const errName = err?.name || "CameraError";
+      const errMsg = err?.message || String(err);
+      setCameraError(`[${errName}] ${errMsg}`);
+    }
+  };
+
+  useEffect(() => {
+    let timer = null;
+    if (showScannerModal) {
+      timer = setTimeout(() => {
+        startCamera("user");
+      }, 250);
+    }
+
+    return () => {
+      if (timer) clearTimeout(timer);
+      if (window._activeQrScanner) {
+        window._activeQrScanner.stop().then(() => {
+          if (window._activeQrScanner) window._activeQrScanner.clear();
+          window._activeQrScanner = null;
+        }).catch(() => {
+          window._activeQrScanner = null;
+        });
+      }
+    };
+  }, [showScannerModal]);
+
+  // Manual 1-Click Checkbox Toggle from Table
+  const handleToggleCheckIn = async (regId) => {
+    try {
+      const res = await axios.patch(
+        `http://localhost:4000/api/eventRegisters/${regId}/toggle-checkin`,
+        {},
+        {
+          headers: { Authorization: `Bearer ${auth?.accessToken}` },
+          withCredentials: true,
+        }
+      );
+      toast.success(res.data.message);
+      setParticipants((prev) =>
+        prev.map((p) => (p._id === regId ? res.data.registration : p))
+      );
+    } catch (err) {
+      toast.error("Failed to update attendance");
+    }
+  };
+
+  // Extract all available questions for analytics
   const availableQuestions = ['Academic Year'];
   if (event?.custom_fields) {
     event.custom_fields.forEach((f) => {
@@ -101,7 +273,7 @@ const EventParticipants = () => {
     });
   }
 
-  // Auto-discover any addon keys already answered by participants
+  // Auto-discover any addon keys
   const standardProfileKeys = ['fullName', 'email', 'address', 'academicYear'];
   participants.forEach((p) => {
     if (p.addons && typeof p.addons === 'object') {
@@ -113,7 +285,7 @@ const EventParticipants = () => {
     }
   });
 
-  // Calculate Chart Data for the currently selected question
+  // Calculate Chart Data
   const getChartData = () => {
     const counts = {};
     let totalCount = 0;
@@ -123,7 +295,6 @@ const EventParticipants = () => {
       if (selectedField === 'Academic Year') {
         answer = p.addons?.academicYear || p.user_id?.academicYear;
       } else {
-        // Look up by exact key or case-insensitive match
         if (p.addons) {
           answer = p.addons[selectedField];
           if (!answer) {
@@ -152,9 +323,9 @@ const EventParticipants = () => {
     };
   };
 
-  const { data: chartData, total: analyzedTotal } = getChartData();
+  const { data: chartData } = getChartData();
 
-  // Filter participants by search query and academic year
+  // Filter participants
   const filteredParticipants = participants.filter((p) => {
     const fullName = `${p.user_id?.firstName || ''} ${p.user_id?.lastName || ''}`.toLowerCase();
     const email = (p.user_id?.email || '').toLowerCase();
@@ -162,7 +333,6 @@ const EventParticipants = () => {
     const q = searchQuery.toLowerCase().trim();
 
     const matchesSearch = !q || fullName.includes(q) || email.includes(q) || regId.includes(q);
-
     const attendeeYear = p.addons?.academicYear || p.user_id?.academicYear || '';
     const matchesYear = selectedYearFilter === 'All' || attendeeYear.toLowerCase() === selectedYearFilter.toLowerCase();
 
@@ -173,14 +343,15 @@ const EventParticipants = () => {
   const handleExportCSV = () => {
     if (participants.length === 0) return toast.error("No participants to export!");
 
-    const headers = ["Reg ID", "First Name", "Last Name", "Email", "Academic Year", "Addons", "Registered At"];
+    const headers = ["Reg ID", "First Name", "Last Name", "Email", "Academic Year", "Attendance", "Checked In Time", "Registered At"];
     const rows = participants.map((p) => [
       p.eventReg_id,
       p.user_id?.firstName || '',
       p.user_id?.lastName || '',
       p.user_id?.email || '',
       p.user_id?.academicYear || '',
-      JSON.stringify(p.addons || {}).replace(/"/g, '""'),
+      p.checkedIn ? 'Checked In' : 'Pending',
+      p.checkedInAt ? new Date(p.checkedInAt).toLocaleString() : 'N/A',
       new Date(p.createdAt).toLocaleString(),
     ]);
 
@@ -197,28 +368,17 @@ const EventParticipants = () => {
     toast.success("Attendee list exported to CSV!");
   };
 
-  // Copy text helper with styled toast
   const copyToClipboard = (text, label) => {
     navigator.clipboard.writeText(text);
-    toast.success(`Copied ${label} to clipboard!`, {
-      style: {
-        background: '#031428',
-        color: '#fff',
-        fontSize: '12px',
-        fontWeight: 'bold',
-        borderRadius: '10px'
-      }
-    });
+    toast.success(`Copied ${label} to clipboard!`);
   };
 
-  // Helper for Initials
   const getInitials = (firstName, lastName) => {
     const f = firstName ? firstName.charAt(0).toUpperCase() : '';
     const l = lastName ? lastName.charAt(0).toUpperCase() : '';
     return f + l || 'U';
   };
 
-  // Dynamic Avatar Gradient based on name
   const getAvatarGradient = (name = '') => {
     const gradients = [
       'from-blue-600 to-indigo-900',
@@ -235,7 +395,6 @@ const EventParticipants = () => {
     return gradients[Math.abs(hash) % gradients.length];
   };
 
-  // Helper for Year Badge Styles with pulsing dot
   const getYearBadge = (year) => {
     const y = String(year || '').toLowerCase();
     if (y.includes('1st')) return { bg: 'bg-emerald-50 text-emerald-700 border-emerald-200/80', dot: 'bg-emerald-500' };
@@ -245,7 +404,6 @@ const EventParticipants = () => {
     return { bg: 'bg-gray-100 text-gray-700 border-gray-200', dot: 'bg-gray-400' };
   };
 
-  // Helper to format long Pass IDs gracefully
   const formatPassId = (id) => {
     if (!id) return 'N/A';
     if (id.length > 16) {
@@ -254,7 +412,6 @@ const EventParticipants = () => {
     return id;
   };
 
-  // Helper for Addon display formatting and icons
   const formatAddonChip = (key, value) => {
     const k = key.toLowerCase();
     let icon = '✨';
@@ -267,7 +424,6 @@ const EventParticipants = () => {
     return { icon, label, val: String(value) };
   };
 
-  // Custom Chart Tooltip
   const CustomTooltip = ({ active, payload }) => {
     if (active && payload && payload.length) {
       const data = payload[0].payload;
@@ -304,7 +460,7 @@ const EventParticipants = () => {
             {/* Top Navigation Back Button */}
             <button
               onClick={() => navigate(`/events/${id}`)}
-              className="inline-flex items-center gap-2 text-blue-950 font-bold hover:text-blue-700 transition-colors text-xs uppercase tracking-wider bg-white px-4 py-2 rounded-xl border border-gray-200 shadow-2xs hover:shadow-xs"
+              className="inline-flex items-center gap-2 text-blue-950 font-bold hover:text-blue-700 transition-colors text-xs uppercase tracking-wider bg-white px-4 py-2 rounded-xl border border-gray-200 shadow-2xs hover:shadow-xs cursor-pointer"
             >
               <ArrowLeft size={14} /> Back to Event Details
             </button>
@@ -322,16 +478,27 @@ const EventParticipants = () => {
                   {event?.title || "Event Attendee Management"}
                 </h1>
                 <p className="text-xs text-gray-500 mt-1">
-                  Registered: <strong className="text-blue-950 font-bold">{participants.length}</strong> / {event?.capacity || '∞'} Total Capacity
+                  Registered: <strong className="text-blue-950 font-bold">{participants.length}</strong> • Checked In: <strong className="text-emerald-600 font-bold">{participants.filter(p => p.checkedIn).length}</strong>
                 </p>
               </div>
 
-              <button
-                onClick={handleExportCSV}
-                className="inline-flex items-center gap-2 bg-[#031428] text-white px-5 py-2.5 rounded-xl text-xs font-bold hover:bg-blue-900 transition-all shadow-sm active:scale-95"
-              >
-                <Download size={15} /> Export Attendee CSV
-              </button>
+              <div className="flex flex-wrap items-center gap-3">
+                {/* 🌟 ENTRANCE QR SCANNER BUTTON */}
+                <button
+                  onClick={() => { setScanResult(null); setShowScannerModal(true); }}
+                  className="inline-flex items-center gap-2 bg-gradient-to-r from-emerald-600 to-teal-700 hover:from-emerald-500 hover:to-teal-600 text-white px-5 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider shadow-md hover:shadow-lg transition-all active:scale-95 cursor-pointer"
+                >
+                  <QrCode size={16} className="text-emerald-200" />
+                  <span>Open Entrance Scanner</span>
+                </button>
+
+                <button
+                  onClick={handleExportCSV}
+                  className="inline-flex items-center gap-2 bg-[#031428] text-white px-5 py-2.5 rounded-xl text-xs font-bold hover:bg-blue-900 transition-all shadow-sm active:scale-95 cursor-pointer"
+                >
+                  <Download size={15} /> Export CSV
+                </button>
+              </div>
             </div>
 
             {loading && (
@@ -350,12 +517,8 @@ const EventParticipants = () => {
 
             {!loading && !error && (
               <>
-                {/* ========================================================
-                    VISUAL DIAGRAM (PIE CHART ANALYTICS FOR CUSTOM QUESTIONS)
-                ======================================================== */}
+                {/* Analytics Pie Chart */}
                 <div className="bg-white rounded-3xl border border-blue-100 p-6 md:p-8 shadow-sm space-y-6">
-                  
-                  {/* Analytics Section Header */}
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-gray-100 pb-4">
                     <div className="flex items-center gap-2.5">
                       <div className="w-10 h-10 rounded-2xl bg-blue-50 text-blue-900 flex items-center justify-center border border-blue-200 shadow-sm">
@@ -367,13 +530,12 @@ const EventParticipants = () => {
                       </div>
                     </div>
 
-                    {/* Question Switcher Pills */}
                     <div className="flex flex-wrap gap-1.5 bg-gray-50 p-1.5 rounded-xl border border-gray-200">
                       {availableQuestions.map((question) => (
                         <button
                           key={question}
                           onClick={() => setSelectedField(question)}
-                          className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                          className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                             selectedField === question
                               ? 'bg-[#031428] text-white shadow-sm'
                               : 'text-gray-600 hover:text-blue-900 hover:bg-white'
@@ -385,15 +547,12 @@ const EventParticipants = () => {
                     </div>
                   </div>
 
-                  {/* Chart & Breakout Grid */}
                   {chartData.length === 0 ? (
                     <div className="py-12 text-center text-gray-400 text-xs">
                       No responses recorded yet for <strong>"{selectedField}"</strong>.
                     </div>
                   ) : (
                     <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-                      
-                      {/* Left: Recharts Donut Pie Chart */}
                       <div className="lg:col-span-6 flex flex-col items-center justify-center h-72">
                         <ResponsiveContainer width="100%" height="100%">
                           <PieChart>
@@ -424,7 +583,6 @@ const EventParticipants = () => {
                         </ResponsiveContainer>
                       </div>
 
-                      {/* Right: Stat Breakdown Chips */}
                       <div className="lg:col-span-6 space-y-3">
                         <div className="flex items-center justify-between pb-2 border-b border-gray-100">
                           <span className="text-xs font-bold text-gray-400 uppercase tracking-wider">
@@ -469,18 +627,11 @@ const EventParticipants = () => {
 
                     </div>
                   )}
-
                 </div>
 
-                {/* ========================================================
-                    ICONIC ATTENDEE MASTER ROSTER TABLE
-                ======================================================== */}
+                {/* Table Command & Filter Bar */}
                 <div className="space-y-4">
-                  
-                  {/* Table Command & Filter Bar */}
                   <div className="bg-white p-5 rounded-3xl border border-blue-100 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                    
-                    {/* Left: Section Title & Live Status */}
                     <div className="flex items-center gap-3.5">
                       <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-[#031428] to-blue-700 text-white flex items-center justify-center shadow-md shadow-blue-900/15">
                         <Users size={20} />
@@ -499,16 +650,13 @@ const EventParticipants = () => {
                       </div>
                     </div>
 
-                    {/* Right: Year Filters & Search Box */}
                     <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-                      
-                      {/* Year Filter Quick Pills */}
                       <div className="flex bg-gray-50 p-1 rounded-xl border border-gray-200">
                         {['All', '1st Year', '2nd Year', '3rd Year', '4th Year'].map((year) => (
                           <button
                             key={year}
                             onClick={() => setSelectedYearFilter(year)}
-                            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                               selectedYearFilter === year
                                 ? 'bg-white text-blue-950 shadow-sm border border-gray-200/60'
                                 : 'text-gray-500 hover:text-gray-900'
@@ -519,7 +667,6 @@ const EventParticipants = () => {
                         ))}
                       </div>
 
-                      {/* Search Bar */}
                       <div className="relative w-full sm:w-64">
                         <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
                         <input
@@ -532,13 +679,12 @@ const EventParticipants = () => {
                         {searchQuery && (
                           <button
                             onClick={() => setSearchQuery('')}
-                            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 p-0.5"
+                            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 p-0.5 cursor-pointer"
                           >
                             <X size={14} />
                           </button>
                         )}
                       </div>
-
                     </div>
                   </div>
 
@@ -552,25 +698,13 @@ const EventParticipants = () => {
                         <h3 className="text-base font-bold text-gray-800">No Attendees Found</h3>
                         <p className="text-xs text-gray-400 mt-1 max-w-sm mx-auto">
                           {searchQuery || selectedYearFilter !== 'All'
-                            ? "No registered students matched your current search criteria or academic year filter."
+                            ? "No registered students matched your current search criteria."
                             : "No students have registered for this event yet."}
                         </p>
-                        {(searchQuery || selectedYearFilter !== 'All') && (
-                          <button
-                            onClick={() => {
-                              setSearchQuery('');
-                              setSelectedYearFilter('All');
-                            }}
-                            className="mt-4 inline-flex items-center gap-1.5 text-xs font-bold text-blue-900 bg-blue-50 border border-blue-200 px-3 py-1.5 rounded-lg hover:bg-blue-100 transition-colors"
-                          >
-                            Reset filters
-                          </button>
-                        )}
                       </div>
                     ) : (
                       <div className="overflow-x-auto">
                         <table className="w-full text-left text-xs">
-                          {/* High-End Dark Header */}
                           <thead className="bg-[#031428] text-white text-[11px] uppercase tracking-wider font-semibold select-none">
                             <tr>
                               <th className="py-4 px-4 w-12 text-center text-gray-400">#</th>
@@ -578,6 +712,7 @@ const EventParticipants = () => {
                               <th className="py-4 px-5">Pass ID</th>
                               <th className="py-4 px-5">Academic Year</th>
                               <th className="py-4 px-5">Preferences & Addons</th>
+                              <th className="py-4 px-5 text-center">Attendance</th>
                               <th className="py-4 px-5">Registered Date</th>
                               <th className="py-4 px-5 text-center">Entrance Pass</th>
                             </tr>
@@ -601,10 +736,9 @@ const EventParticipants = () => {
                                     {String(index + 1).padStart(2, '0')}
                                   </td>
 
-                                  {/* Attendee Profile Cell (Avatar + Name + Copyable Email) */}
+                                  {/* Attendee Profile Cell */}
                                   <td className="py-4 px-5">
                                     <div className="flex items-center gap-3">
-                                      {/* Gradient Avatar */}
                                       <div className={`w-10 h-10 rounded-2xl bg-gradient-to-tr ${getAvatarGradient(fullName)} text-white flex items-center justify-center font-extrabold text-xs shadow-sm ring-2 ring-white shrink-0`}>
                                         {initials}
                                       </div>
@@ -623,7 +757,7 @@ const EventParticipants = () => {
                                             <button
                                               onClick={() => copyToClipboard(email, "Email")}
                                               title="Copy Email"
-                                              className="opacity-0 group-hover:opacity-100 text-gray-400 hover:text-blue-900 p-0.5 rounded transition-all"
+                                              className="opacity-0 group-hover:opacity-100 text-gray-400 hover:text-blue-900 p-0.5 rounded transition-all cursor-pointer"
                                             >
                                               <Copy size={11} />
                                             </button>
@@ -633,7 +767,7 @@ const EventParticipants = () => {
                                     </div>
                                   </td>
 
-                                  {/* Pass ID with Ticket Icon & Copy Tooltip */}
+                                  {/* Pass ID */}
                                   <td className="py-4 px-5">
                                     <button
                                       onClick={() => copyToClipboard(p.eventReg_id, "Pass ID")}
@@ -646,7 +780,7 @@ const EventParticipants = () => {
                                     </button>
                                   </td>
 
-                                  {/* Academic Year Badge */}
+                                  {/* Academic Year */}
                                   <td className="py-4 px-5">
                                     <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border shadow-2xs ${yearStyle.bg}`}>
                                       <span className={`w-1.5 h-1.5 rounded-full ${yearStyle.dot}`} />
@@ -654,7 +788,7 @@ const EventParticipants = () => {
                                     </span>
                                   </td>
 
-                                  {/* Custom Addons / Preferences */}
+                                  {/* Custom Addons */}
                                   <td className="py-4 px-5">
                                     {p.addons && Object.keys(p.addons).length > 0 ? (
                                       <div className="flex flex-wrap gap-1.5 max-w-xs">
@@ -675,6 +809,27 @@ const EventParticipants = () => {
                                       </div>
                                     ) : (
                                       <span className="text-gray-300 text-xs font-medium italic">—</span>
+                                    )}
+                                  </td>
+
+                                  {/* 🛡️ REAL-TIME ATTENDANCE / CHECK-IN CELL */}
+                                  <td className="py-4 px-5 text-center whitespace-nowrap">
+                                    <button
+                                      onClick={() => handleToggleCheckIn(p._id)}
+                                      className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-extrabold transition-all cursor-pointer ${
+                                        p.checkedIn
+                                          ? 'bg-emerald-100 text-emerald-800 border border-emerald-300 shadow-2xs hover:bg-emerald-200'
+                                          : 'bg-slate-100 text-slate-500 border border-slate-200 hover:bg-slate-200'
+                                      }`}
+                                      title="Click to toggle check-in manually"
+                                    >
+                                      <span className={`w-2 h-2 rounded-full ${p.checkedIn ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`}></span>
+                                      <span>{p.checkedIn ? 'Checked In' : 'Pending'}</span>
+                                    </button>
+                                    {p.checkedIn && p.checkedInAt && (
+                                      <span className="block text-[10px] text-gray-400 font-mono mt-0.5">
+                                        {new Date(p.checkedInAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                      </span>
                                     )}
                                   </td>
 
@@ -721,7 +876,6 @@ const EventParticipants = () => {
                   <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
                     <div className="bg-white rounded-3xl max-w-md w-full shadow-2xl border border-gray-100 overflow-hidden animate-in fade-in zoom-in-95 duration-200">
                       
-                      {/* Modal Header */}
                       <div className="bg-[#031428] p-5 text-white flex items-center justify-between">
                         <div className="flex items-center gap-2.5">
                           <div className="w-8 h-8 rounded-xl bg-amber-400/20 text-amber-400 flex items-center justify-center">
@@ -742,7 +896,6 @@ const EventParticipants = () => {
                         </button>
                       </div>
 
-                      {/* Modal Body: Ticket Image Preview */}
                       <div className="p-6 flex flex-col items-center">
                         {selectedTicketParticipant.ticket_path ? (
                           <img 
@@ -774,6 +927,130 @@ const EventParticipants = () => {
                             <Download size={14} /> Download Pass Image
                           </a>
                         )}
+                      </div>
+
+                    </div>
+                  </div>
+                )}
+
+                {/* ========================================================
+                    🌟 LIVE ENTRANCE QR SCANNER & ANTI-DUPLICATE MODAL
+                ======================================================== */}
+                {showScannerModal && (
+                  <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
+                    <div className="bg-white rounded-3xl max-w-lg w-full overflow-hidden shadow-2xl border border-slate-100 p-6 md:p-8 space-y-5 my-8">
+                      
+                      {/* Modal Header */}
+                      <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                        <div className="flex items-center gap-2.5">
+                          <div className="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center">
+                            <QrCode size={18} />
+                          </div>
+                          <div>
+                            <h2 className="text-lg font-black text-slate-900">Entrance QR Pass Scanner</h2>
+                            <p className="text-xs text-slate-500 font-medium">Laptop Webcam or Mobile Camera Verified</p>
+                          </div>
+                        </div>
+                        <button 
+                          onClick={() => setShowScannerModal(false)}
+                          className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center transition-colors cursor-pointer"
+                        >
+                          <X size={16} />
+                        </button>
+                      </div>
+
+                                           {/* Live Camera Viewport */}
+                      <div className="relative w-full rounded-2xl overflow-hidden border-2 border-slate-200 bg-slate-900 min-h-[280px] flex items-center justify-center">
+                        <div id="reader" className="w-full h-full"></div>
+                        
+                        {!scannerActive && !cameraError && (
+                          <div className="absolute inset-0 flex flex-col items-center justify-center text-white gap-3 bg-slate-900/90 p-4">
+                            <div className="w-8 h-8 border-3 border-emerald-400 border-t-transparent rounded-full animate-spin" />
+                            <span className="text-xs font-semibold text-slate-300">Connecting to laptop camera...</span>
+                            <button
+                              type="button"
+                              onClick={() => startCamera("user")}
+                              className="mt-1 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow-md active:scale-95 cursor-pointer"
+                            >
+                              <QrCode size={14} /> Start Camera Now
+                            </button>
+                          </div>
+                        )}
+
+                        {cameraError && (
+                          <div className="absolute inset-0 p-5 flex flex-col items-center justify-center text-center bg-rose-950/95 text-white gap-2.5">
+                            <ShieldAlert size={30} className="text-rose-400" />
+                            <p className="text-xs font-bold max-w-sm">{cameraError}</p>
+                            <button
+                              type="button"
+                              onClick={() => startCamera("user")}
+                              className="mt-1 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-white text-rose-950 hover:bg-rose-100 shadow-md active:scale-95 cursor-pointer"
+                            >
+                              Try Camera Again
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Instant Anti-Duplicate Result Alert Card */}
+                  {scanResult && (
+                  <div className={`p-4 rounded-2xl border text-center space-y-1 animate-in zoom-in-95 duration-150 ${
+                     scanResult.status === 'APPROVED' 
+                      ? 'bg-emerald-50 border-emerald-300 text-emerald-900' 
+                      : scanResult.status === 'WRONG_EVENT'
+                      ? 'bg-amber-50 border-amber-300 text-amber-900'
+                      : 'bg-rose-50 border-rose-300 text-rose-900'
+                             }`}>
+                     <div className="text-base font-black flex items-center justify-center gap-2">
+                        {scanResult.status === 'APPROVED' && (
+                         <>
+                        <CheckCircle2 size={18} className="text-emerald-600" />
+                             <span>ACCESS GRANTED</span>
+                            </>
+                             )}
+                         {scanResult.status === 'WRONG_EVENT' && (
+                            <>
+                         <AlertCircle size={18} className="text-amber-600" />
+                         <span>WRONG EVENT TICKET</span>
+                          </>
+                          )}
+                           {scanResult.status !== 'APPROVED' && scanResult.status !== 'WRONG_EVENT' && (
+                             <>
+                           <ShieldAlert size={18} className="text-rose-600" />
+                          <span>ACCESS DENIED</span>
+                            </>
+                            )}
+                         </div>
+                         <p className="text-xs font-bold">{scanResult.message}</p>
+                          {scanResult.registration && (
+                         <p className="text-[11px] font-mono text-slate-500 pt-1">
+                           Pass ID: #{scanResult.registration.eventReg_id}
+                             </p>
+                                )}
+                            </div>
+                                 )}
+
+                      {/* Manual Input Fallback (for barcode scanners or manual typing) */}
+                      <div className="pt-2 border-t border-slate-100">
+                        <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-2">
+                          Manual Reference Verification
+                        </p>
+                        <form onSubmit={(e) => { e.preventDefault(); handleVerifyPayload(manualCode); }} className="flex gap-2">
+                          <input
+                            type="text"
+                            placeholder="Enter Pass ID (e.g. REG-1234...)"
+                            value={manualCode}
+                            onChange={(e) => setManualCode(e.target.value)}
+                            className="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold focus:outline-none focus:border-blue-600 font-mono"
+                          />
+                          <button 
+                            type="submit" 
+                            disabled={verifying}
+                            className="bg-[#031428] text-white px-4 py-2 rounded-xl text-xs font-bold hover:bg-blue-900 transition-colors disabled:opacity-50 cursor-pointer"
+                          >
+                            {verifying ? "Checking..." : "Verify"}
+                          </button>
+                        </form>
                       </div>
 
                     </div>
