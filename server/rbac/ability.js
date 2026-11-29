@@ -48,6 +48,45 @@ export const toClubCommentSubject = (comment, club) => {
 };
 
 /**
+ * Wrap an Event document into a normalized CASL subject
+ * so event creator / hosting club admin / Uni Admin permissions evaluate uniformly.
+ */
+export const toEventSubject = (event) => {
+  if (!event) return "Event";
+  const createdById =
+    typeof event.createdBy === "object" ? event.createdBy?._id : event.createdBy;
+
+  return subject("Event", {
+    _id: event._id ? String(event._id) : undefined,
+    event_id: event.event_id,
+    club_id: event.club_id || undefined,
+    createdBy: createdById ? String(createdById) : undefined,
+  });
+};
+
+/**
+ * Wrap an EventRegister pass into a normalized CASL subject for cancellations.
+ */
+export const toEventRegistrationSubject = (registration, event) => {
+  if (!registration) return "EventRegistration";
+  const rawRegUser = registration.user_id || registration.user;
+  const regUserId =
+    typeof rawRegUser === "object" ? rawRegUser?._id : rawRegUser;
+  const eventObj =
+    event || (typeof registration.event_id === "object" ? registration.event_id : null);
+  const createdById =
+    eventObj && typeof eventObj.createdBy === "object"
+      ? eventObj.createdBy?._id
+      : eventObj?.createdBy;
+
+  return subject("EventRegistration", {
+    userId: regUserId ? String(regUserId) : undefined,
+    club_id: eventObj?.club_id || undefined,
+    createdBy: createdById ? String(createdById) : undefined,
+  });
+};
+
+/**
  * Apply per-club executive permissions (Secretary / Treasure) from memberships.
  *
  * Treasure:
@@ -112,6 +151,9 @@ export const defineAbilityFor = (user) => {
       : null;
   const customUserId = user.user_id || null;
   const role = user.role;
+  const managedClubIds = Array.isArray(user.managedClubIds)
+    ? user.managedClubIds.map((cid) => String(cid)).filter(Boolean)
+    : [];
 
   if (role === ROLES.UNI_ADMIN) {
     can("manage", [
@@ -123,14 +165,16 @@ export const defineAbilityFor = (user) => {
       "ClubAdminRequest",
       "ClubManagementConsole",
       "Event",
+      "EventRegistration",
       "Announcement",
       "PlatformStats",
       "Ranking",
       "UserProfile",
     ]);
-    // University Admins oversee clubs and are excluded from student club enrollment / member XP ranks
+    // University Admins oversee clubs/events and are excluded from student enrollments & member XP ranks
     cannot("join", "Club");
     cannot("leave", "Club");
+    cannot("register", "Event");
     cannot("viewMemberRank", "Ranking");
     cannot("viewOwnClubProgress", "Ranking");
     return build();
@@ -165,6 +209,19 @@ export const defineAbilityFor = (user) => {
       can("manage", "ClubMember", { createdBy: userId });
       can("delete", "ClubComment", { createdBy: userId });
       can("delete", "ClubComment", { userId });
+
+      can(["update", "delete", "manageParticipants", "checkIn"], "Event", {
+        createdBy: userId,
+      });
+      can("cancel", "EventRegistration", { userId });
+      can("cancel", "EventRegistration", { createdBy: userId });
+    }
+
+    for (const clubIdentifier of managedClubIds) {
+      can(["update", "delete", "manageParticipants", "checkIn"], "Event", {
+        club_id: clubIdentifier,
+      });
+      can("cancel", "EventRegistration", { club_id: clubIdentifier });
     }
 
     // Club Admins can join/participate in OTHER clubs as regular members or exec roles
@@ -196,6 +253,7 @@ export const defineAbilityFor = (user) => {
   can(["react", "comment"], "ClubPost");
   if (userId) {
     can("delete", "ClubComment", { userId });
+    can("cancel", "EventRegistration", { userId });
   }
   can(["read", "register", "attend", "feedback", "volunteer"], "Event");
   can("read", "Announcement");

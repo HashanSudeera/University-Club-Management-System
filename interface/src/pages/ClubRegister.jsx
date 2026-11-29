@@ -1,12 +1,11 @@
 import React from 'react';
-import Navbar from '../components/Dashboard/TopNavbar';
+import TopNavbar from '../components/Dashboard/TopNavbar';
 import SideNavbar from '../components/Dashboard/SideNavbar';
-import clubLinkLogo from '../assets/clublink1.svg';
 
 function clubRegister() {
   return (
     <div>
-      <Navbar />
+      <TopNavbar />
 
       <div className="flex flex-1">
         <SideNavbar />

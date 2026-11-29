@@ -59,13 +59,11 @@ function ClubMemberProfile() {
   const token = auth?.accessToken || localStorage.getItem('token');
 
   const [userProfile, setUserProfile] = useState(null);
-  const [rankStats, setRankStats] = useState(null);
   const [memberships, setMemberships] = useState([]);
   const [selectedClubId, setSelectedClubId] = useState(clubId || '');
   const [clubDetails, setClubDetails] = useState(null);
   const [xpLogs, setXpLogs] = useState([]);
   const [loadingProfile, setLoadingProfile] = useState(true);
-  const [loadingClub, setLoadingClub] = useState(false);
   const [error, setError] = useState('');
 
   // 1. Fetch user's global profile, rank counts, global XP history, and all joined club memberships
@@ -95,7 +93,6 @@ function ClubMemberProfile() {
         );
 
         setUserProfile(user);
-        setRankStats(user?.rankStats || null);
         setMemberships(list);
         setXpLogs(xpRes.data?.data || []);
 
@@ -138,15 +135,12 @@ function ClubMemberProfile() {
 
     const fetchClubProfileData = async () => {
       try {
-        setLoadingClub(true);
         const clubRes = await axios.get(`${API_BASE_URL}/api/clubs/${activeId}`, {
           headers: { Authorization: `Bearer ${token}` },
         });
         setClubDetails(clubRes.data);
       } catch (err) {
         console.error('Error loading club profile details:', err);
-      } finally {
-        setLoadingClub(false);
       }
     };
 
@@ -157,19 +151,6 @@ function ClubMemberProfile() {
     setSelectedClubId(targetClubId);
     navigate(`/clubmemberprofile/${targetClubId}`, { replace: true });
   };
-
-  const fullName = userProfile
-    ? `${userProfile.firstName || ''} ${userProfile.lastName || ''}`.trim()
-    : auth?.user?.firstName || 'Member';
-
-  const recentActivities = useMemo(() => {
-    const posts = clubDetails?.club_post || [];
-    return [...posts].sort(
-      (a, b) =>
-        new Date(b.publish_date || b.createdAt || 0) -
-        new Date(a.publish_date || a.createdAt || 0)
-    );
-  }, [clubDetails]);
 
   return (
     <div className="min-h-screen bg-[#eef1f6] font-sans flex flex-col">

@@ -10,7 +10,7 @@ import {
   PanelLeftClose, 
   PanelLeftOpen,
   UserCheck,
-  Ticket
+  Ticket,
   Trophy
 } from 'lucide-react';
 

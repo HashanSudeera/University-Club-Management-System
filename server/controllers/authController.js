@@ -3,6 +3,7 @@ import User from "../models/User.js";
 import OTP from "../models/OTP.js";
 import XpLog from "../models/XpLog.js";
 import Membership from "../models/Membership.js";
+import Club from "../models/ClubPage.js";
 
 //authentication librarys
 import bcrypt from "bcrypt";
@@ -139,12 +140,30 @@ const login = async (req, res) => {
       maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
     });
 
-    const execMemberships = await Membership.find({
-      user_id: user._id,
-      club_role: { $in: ["Secretary", "Treasure"] },
-    })
-      .populate("club_id", "club_id")
-      .lean();
+    const [execMemberships, managedClubs] = await Promise.all([
+      Membership.find({
+        user_id: user._id,
+        club_role: { $in: ["Secretary", "Treasure"] },
+      })
+        .populate("club_id", "club_id")
+        .lean(),
+      user.role === "Club Admin"
+        ? Club.find({
+            $or: [
+              ...(user.user_id ? [{ clubadmin_id: user.user_id }] : []),
+              { createdBy: user._id },
+            ],
+          })
+            .select("club_id")
+            .lean()
+        : Promise.resolve([]),
+    ]);
+
+    const managedClubIds = [];
+    managedClubs.forEach((c) => {
+      if (c.club_id) managedClubIds.push(c.club_id);
+      if (c._id) managedClubIds.push(String(c._id));
+    });
 
     //send access token and user data to frontend
     res.status(200).json({
@@ -159,6 +178,7 @@ const login = async (req, res) => {
         academicYear: user.academicYear,
         xp: user.xp ?? 0,
         tier: user.tier || calculateGlobalTier(user.xp ?? 0),
+        managedClubIds,
         memberships: execMemberships.map((m) => ({
           clubMongoId: m.club_id?._id ? String(m.club_id._id) : m.club_id ? String(m.club_id) : undefined,
           clubCustomId: m.club_id?.club_id,
@@ -198,12 +218,30 @@ const refreshToken = async (req, res) => {
       { expiresIn: "15m" }
     );
 
-    const execMemberships = await Membership.find({
-      user_id: user._id,
-      club_role: { $in: ["Secretary", "Treasure"] },
-    })
-      .populate("club_id", "club_id")
-      .lean();
+    const [execMemberships, managedClubs] = await Promise.all([
+      Membership.find({
+        user_id: user._id,
+        club_role: { $in: ["Secretary", "Treasure"] },
+      })
+        .populate("club_id", "club_id")
+        .lean(),
+      user.role === "Club Admin"
+        ? Club.find({
+            $or: [
+              ...(user.user_id ? [{ clubadmin_id: user.user_id }] : []),
+              { createdBy: user._id },
+            ],
+          })
+            .select("club_id")
+            .lean()
+        : Promise.resolve([]),
+    ]);
+
+    const managedClubIds = [];
+    managedClubs.forEach((c) => {
+      if (c.club_id) managedClubIds.push(c.club_id);
+      if (c._id) managedClubIds.push(String(c._id));
+    });
 
     res.status(200).json({
       accessToken: newAccessToken,
@@ -217,6 +255,7 @@ const refreshToken = async (req, res) => {
         academicYear: user.academicYear,
         xp: user.xp ?? 0,
         tier: user.tier || calculateGlobalTier(user.xp ?? 0),
+        managedClubIds,
         memberships: execMemberships.map((m) => ({
           clubMongoId: m.club_id?._id ? String(m.club_id._id) : m.club_id ? String(m.club_id) : undefined,
           clubCustomId: m.club_id?.club_id,

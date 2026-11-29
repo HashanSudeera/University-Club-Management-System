@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import toast from "react-hot-toast";
@@ -48,6 +48,29 @@ const CHART_COLORS = [
   '#06B6D4', // Cyan
   '#F43F5E', // Rose
 ];
+
+const AnalyticsCustomTooltip = ({ active, payload }) => {
+  if (active && payload && payload.length) {
+    const data = payload[0].payload;
+    return (
+      <div className="bg-[#031428] text-white p-3 rounded-xl shadow-xl border border-blue-900 text-xs space-y-1">
+        <p className="font-bold flex items-center gap-1.5 text-amber-400">
+          <span className="w-2 h-2 rounded-full bg-amber-400" />
+          {data.name}
+        </p>
+        <div className="flex justify-between gap-4 text-gray-300">
+          <span>Attendees:</span>
+          <span className="font-extrabold text-white">{data.value}</span>
+        </div>
+        <div className="flex justify-between gap-4 text-gray-300">
+          <span>Share:</span>
+          <span className="font-extrabold text-white">{data.percentage}%</span>
+        </div>
+      </div>
+    );
+  }
+  return null;
+};
 
 const EventParticipants = () => {
   const { id } = useParams();
@@ -115,11 +138,13 @@ const EventParticipants = () => {
       gain.gain.setValueAtTime(0.12, ctx.currentTime);
       osc.start();
       osc.stop(ctx.currentTime + (isSuccess ? 0.25 : 0.45));
-    } catch (e) {}
+    } catch {
+      // Ignore Web Audio errors when autoplay audio context is blocked
+    }
   };
 
   // Verify Scanned QR Payload against Backend
-  const handleVerifyPayload = async (rawCode) => {
+  const handleVerifyPayload = useCallback(async (rawCode) => {
     if (!rawCode || verifying) return;
     setVerifying(true);
 
@@ -155,10 +180,15 @@ const EventParticipants = () => {
     } finally {
       setVerifying(false);
     }
-  };
+  }, [auth?.accessToken, id, verifying]);
+
+  const verifyPayloadRef = useRef(handleVerifyPayload);
+  useEffect(() => {
+    verifyPayloadRef.current = handleVerifyPayload;
+  }, [handleVerifyPayload]);
 
   // Camera Engine (Clean, Robust Initialization)
-  const startCamera = async () => {
+  const startCamera = useCallback(async () => {
     setCameraError(null);
     setScannerActive(false);
 
@@ -167,7 +197,9 @@ const EventParticipants = () => {
       try {
         await window._activeQrScanner.stop();
         window._activeQrScanner.clear();
-      } catch (e) {}
+      } catch {
+        // Ignore scanner teardown errors when already stopped
+      }
       window._activeQrScanner = null;
     }
 
@@ -190,14 +222,16 @@ const EventParticipants = () => {
         if (devices && devices.length > 0) {
           cameraId = devices[0].id;
         }
-      } catch (e) {}
+      } catch {
+        // Fallback to facingMode constraint when enumerateDevices is blocked
+      }
 
       if (cameraId) {
         await html5QrCode.start(
           cameraId,
           config,
           (decodedText) => {
-            handleVerifyPayload(decodedText);
+            verifyPayloadRef.current(decodedText);
           },
           () => {}
         );
@@ -207,7 +241,7 @@ const EventParticipants = () => {
           { facingMode: "user" },
           config,
           (decodedText) => {
-            handleVerifyPayload(decodedText);
+            verifyPayloadRef.current(decodedText);
           },
           () => {}
         );
@@ -220,7 +254,7 @@ const EventParticipants = () => {
       const errMsg = err?.message || String(err);
       setCameraError(`[${errName}] ${errMsg}`);
     }
-  };
+  }, []);
 
   useEffect(() => {
     let timer = null;
@@ -241,7 +275,7 @@ const EventParticipants = () => {
         });
       }
     };
-  }, [showScannerModal]);
+  }, [showScannerModal, startCamera]);
 
   // Manual 1-Click Checkbox Toggle from Table
   const handleToggleCheckIn = async (regId) => {
@@ -258,7 +292,7 @@ const EventParticipants = () => {
       setParticipants((prev) =>
         prev.map((p) => (p._id === regId ? res.data.registration : p))
       );
-    } catch (err) {
+    } catch {
       toast.error("Failed to update attendance");
     }
   };
@@ -424,29 +458,6 @@ const EventParticipants = () => {
     return { icon, label, val: String(value) };
   };
 
-  const CustomTooltip = ({ active, payload }) => {
-    if (active && payload && payload.length) {
-      const data = payload[0].payload;
-      return (
-        <div className="bg-[#031428] text-white p-3 rounded-xl shadow-xl border border-blue-900 text-xs space-y-1">
-          <p className="font-bold flex items-center gap-1.5 text-amber-400">
-            <span className="w-2 h-2 rounded-full bg-amber-400" />
-            {data.name}
-          </p>
-          <div className="flex justify-between gap-4 text-gray-300">
-            <span>Attendees:</span>
-            <span className="font-extrabold text-white">{data.value}</span>
-          </div>
-          <div className="flex justify-between gap-4 text-gray-300">
-            <span>Share:</span>
-            <span className="font-extrabold text-white">{data.percentage}%</span>
-          </div>
-        </div>
-      );
-    }
-    return null;
-  };
-
   return (
     <div className="flex bg-[#f8fafc] min-h-screen">
       <SideNavbar />
@@ -572,7 +583,7 @@ const EventParticipants = () => {
                                 />
                               ))}
                             </Pie>
-                            <Tooltip content={<CustomTooltip />} />
+                            <Tooltip content={<AnalyticsCustomTooltip />} />
                             <Legend 
                               verticalAlign="bottom" 
                               height={36} 

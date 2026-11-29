@@ -93,9 +93,10 @@ const CreateEvent = () => {
 
       data.append('custom_fields', JSON.stringify(formattedFields));
 
+      const token = auth?.accessToken || localStorage.getItem('token');
       const res = await axios.post("http://localhost:4000/api/events/create", data, {
         headers: {
-          Authorization: `Bearer ${auth?.accessToken}`,
+          Authorization: `Bearer ${token}`,
           "Content-Type": "multipart/form-data"
         },
         withCredentials: true,
@@ -107,7 +108,7 @@ const CreateEvent = () => {
       }
     } catch (err) {
       console.error(err);
-      toast.error(err.response?.data?.message || "Failed to create event. Ensure you are Club Admin.");
+      toast.error(err.response?.data?.message || "Failed to create event. Ensure you have permission for this club.");
     } finally {
       setSubmitting(false);
     }

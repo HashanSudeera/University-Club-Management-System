@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import TopNavbar from '../components/Dashboard/TopNavbar.jsx';
 import SideNavbar from '../components/Dashboard/SideNavbar.jsx';
+import { Can, useAbility } from '@casl/react';
 import { useAuth } from '../context/AuthContext.jsx';
 
 const EventList = () => {
@@ -38,6 +39,8 @@ const EventList = () => {
 
   const navigate = useNavigate();
   const { auth } = useAuth();
+  const ability = useAbility();
+  const canRegisterEvents = ability.can('register', 'Event');
 
   // Fetch all events & user registrations
   useEffect(() => {
@@ -51,12 +54,12 @@ const EventList = () => {
           withCredentials: true,
         });
         setEvents(eventRes.data.data || []);
-      } catch (err) {
+      } catch {
         setError("Failed to load events data");
       }
 
-      // 2. Fetch user's personal registrations separately
-      if (auth?.accessToken) {
+      // 2. Fetch user's personal registrations if permitted by CASL
+      if (auth?.accessToken && canRegisterEvents) {
         try {
           const regRes = await axios.get("http://localhost:4000/api/eventRegisters/my", {
             headers: { Authorization: `Bearer ${auth.accessToken}` },
@@ -72,7 +75,7 @@ const EventList = () => {
     };
 
     fetchData();
-  }, [auth]);
+  }, [auth, canRegisterEvents]);
 
   // Direct File Download to Computer's Downloads Folder
   const handleDownloadTicket = (imageUrl, filename) => {
@@ -174,8 +177,8 @@ const EventList = () => {
                   </p>
                 </div>
 
-                {/* Right Side: Add Event Button (for Club Admins) */}
-                {auth?.role === 'Club Admin' && (
+                {/* Right Side: Add Event Button (CASL: Uni Admin, Club Admin, Secretary) */}
+                <Can I="create" a="Event">
                   <button
                     onClick={() => navigate('/AddEvent')}
                     className="inline-flex items-center gap-2 bg-[#031428] hover:bg-blue-900 text-white px-5 py-2.5 rounded-xl text-sm font-semibold transition-all shadow hover:shadow-md shrink-0 self-start md:self-auto cursor-pointer"
@@ -183,7 +186,7 @@ const EventList = () => {
                     <Plus size={16} />
                     Add Event
                   </button>
-                )}
+                </Can>
               </div>
 
               {/* ========================================================
@@ -210,22 +213,24 @@ const EventList = () => {
                 </button>
 
                 {/* Tab 2: My Registrations (Passes) */}
-                <button
-                  onClick={() => setActiveTab('registrations')}
-                  className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-xs md:text-sm font-bold transition-all cursor-pointer ${
-                    activeTab === 'registrations'
-                      ? 'bg-[#031428] text-white shadow-sm'
-                      : 'text-gray-600 hover:text-blue-950 hover:bg-blue-50'
-                  }`}
-                >
-                  <Ticket size={16} />
-                  My Registrations
-                  <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold ml-1 ${
-                    activeTab === 'registrations' ? 'bg-blue-800 text-blue-100' : 'bg-blue-100 text-blue-800'
-                  }`}>
-                    {myRegistrations.length}
-                  </span>
-                </button>
+                <Can I="register" a="Event">
+                  <button
+                    onClick={() => setActiveTab('registrations')}
+                    className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-xs md:text-sm font-bold transition-all cursor-pointer ${
+                      activeTab === 'registrations'
+                        ? 'bg-[#031428] text-white shadow-sm'
+                        : 'text-gray-600 hover:text-blue-950 hover:bg-blue-50'
+                    }`}
+                  >
+                    <Ticket size={16} />
+                    My Registrations
+                    <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold ml-1 ${
+                      activeTab === 'registrations' ? 'bg-blue-800 text-blue-100' : 'bg-blue-100 text-blue-800'
+                    }`}>
+                      {myRegistrations.length}
+                    </span>
+                  </button>
+                </Can>
 
               </div>
 

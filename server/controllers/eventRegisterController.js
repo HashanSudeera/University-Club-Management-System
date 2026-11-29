@@ -1,29 +1,44 @@
 import mongoose from "mongoose";
+import fs from "fs";
+import path from "path";
 import EventRegister from "../models/EventRegister.js";
 import Event from "../models/Event.js";
+import Club from "../models/ClubPage.js";
 import getNextSequence from "../utils/generateId.js";
 import User from "../models/User.js";
 import generateTicket from "../utils/generateTicket.js";
+import { awardXP } from "../utils/gamification.js";
+import {
+  defineAbilityFor,
+  toEventSubject,
+  toEventRegistrationSubject,
+} from "../rbac/ability.js";
 
-export const registerForEvent = async (req, res) => {
-  try {
-    const { event_id, addons } = req.body;
-    const user_id = req.user.id;
+export const findEventByIdentifier = async (identifier) => {
+  if (!identifier) return null;
+  const query = mongoose.Types.ObjectId.isValid(identifier)
+    ? { _id: identifier }
+    : { event_id: identifier };
+  return Event.findOne(query);
+};
 
-    // Verify the event exists
-    const existingEvent = await Event.findOne({ event_id });
-    if (!existingEvent) {
-      return res.status(404).json({
-        success: false,
-        message: "Event not found",
-      });
-    }
+export const performEventRegistration = async (eventIdentifier, userId, addons = {}) => {
+  const existingEvent = await findEventByIdentifier(eventIdentifier);
+  if (!existingEvent) {
+    return { status: 404, body: { success: false, message: "Event not found" } };
+  }
 
-    // Prevent duplicate registration
-    const existingRegistration = await EventRegister.findOne({
-      user_id,
-      event_id: existingEvent._id,
-    });
+  const existingRegistration = await EventRegister.findOne({
+    user_id: userId,
+    event_id: existingEvent._id,
+  });
+
+  if (existingRegistration) {
+    return {
+      status: 400,
+      body: { success: false, message: "You have already registered for this event" },
+    };
+  }
 
   const currentCount = (existingEvent.participants ?? []).length;
   if (
@@ -37,53 +52,40 @@ export const registerForEvent = async (req, res) => {
     };
   }
 
-    // Capacity check
-    const currentCount = (existingEvent.participants ?? []).length;
-    if (currentCount >= existingEvent.capacity) {
-      return res.status(400).json({
-        success: false,
-        message: "Event registration is full",
-      });
-    }
+  const eventReg_id = await getNextSequence("eventReg_id", "REG");
 
-    // Generate unique registration ID using Counter
-    const eventReg_id = await getNextSequence("eventReg_id", "REG");
+  const newRegistration = new EventRegister({
+    eventReg_id,
+    user_id: userId,
+    event_id: existingEvent._id,
+    addons: addons || {},
+  });
 
-    // Save registration
-    const newRegistration = new EventRegister({
-      eventReg_id,
-      user_id,
-      event_id: existingEvent._id,
-      addons: addons || {},
-    });
-    await newRegistration.save();
-        await newRegistration.save();
+  const user = await User.findById(userId).select("firstName lastName").lean();
+  const userName = user ? `${user.firstName || ""} ${user.lastName || ""}`.trim() : "Member";
 
-    // Get user details for ticket
-    const user = await User.findById(user_id);
-    const userName = `${user.firstName} ${user.lastName}`;
+  const ticket_path = await generateTicket({
+    eventReg_id,
+    userName,
+    eventTitle: existingEvent.title,
+    eventDate: existingEvent.date,
+    eventLocation: existingEvent.location || "TBA",
+  });
 
-    // Generate QR ticket
-    const ticket_path = await generateTicket({
-      eventReg_id,
-      userName,
-      eventTitle: existingEvent.title,
-      eventDate: existingEvent.date,
-      eventLocation: existingEvent.location || "TBA",
-    });
+  newRegistration.ticket_path = ticket_path;
+  await newRegistration.save();
 
-    // Save ticket path to registration
-    newRegistration.ticket_path = ticket_path;
-    await newRegistration.save();
+  await Event.findByIdAndUpdate(
+    existingEvent._id,
+    { $addToSet: { participants: userId } },
+    { new: true }
+  );
 
-    // Atomically add participant to event
+  const club = existingEvent.club_id
+    ? await Club.findOne({ club_id: existingEvent.club_id }).select("_id").lean()
+    : null;
 
-    // Atomically add participant to event
-    await Event.findByIdAndUpdate(
-      existingEvent._id,
-      { $addToSet: { participants: user_id } },
-      { new: true }
-    );
+  const reward = await awardXP(userId, club?._id, "EARLY_RSVP", existingEvent._id);
 
   return {
     status: 201,
@@ -91,6 +93,7 @@ export const registerForEvent = async (req, res) => {
       success: true,
       message: "Successfully registered for the event",
       data: newRegistration,
+      ticket: newRegistration.ticket_path,
       reward,
     },
   };
@@ -117,26 +120,25 @@ export const registerForEvent = async (req, res) => {
     });
   }
 };
-// Get all participants registered for an event (Creator Club Admin only)
+
+// Get all participants registered for an event (Event Manager / Club Admin / Uni Admin)
 export const getEventParticipants = async (req, res) => {
   try {
     const { eventId } = req.params;
-    const user_id = req.user.id;
-
-    const event = await Event.findById(eventId);
+    const event = await findEventByIdentifier(eventId);
     if (!event) {
       return res.status(404).json({ success: false, message: "Event not found" });
     }
 
-    // Only the creator Club Admin can view participants
-    if (event.createdBy && event.createdBy.toString() !== user_id) {
+    const ability = req.ability || defineAbilityFor(req.user);
+    if (!ability.can("manageParticipants", toEventSubject(event))) {
       return res.status(403).json({
         success: false,
-        message: "Access denied. Only the Club Admin who created this event can view participants.",
+        message: "Access denied. Only the organizing Club Admin or University Admin can view participants.",
       });
     }
 
-    const participants = await EventRegister.find({ event_id: eventId })
+    const participants = await EventRegister.find({ event_id: event._id })
       .populate("user_id", "firstName lastName email academicYear address")
       .sort({ createdAt: -1 });
 
@@ -157,7 +159,9 @@ export const getEventParticipants = async (req, res) => {
 export const getMyRegistrations = async (req, res) => {
   try {
     const user_id = req.user.id;
-    const registrations = await EventRegister.find({ user_id }).populate("event_id");
+    const registrations = await EventRegister.find({ user_id })
+      .populate("event_id")
+      .sort({ createdAt: -1 });
     return res.status(200).json({ success: true, data: registrations });
   } catch (error) {
     return res.status(500).json({ success: false, message: error.message });
@@ -173,17 +177,27 @@ export const cancelRegistration = async (req, res) => {
       return res.status(404).json({ success: false, message: "Registration not found" });
     }
 
-    // Only the student who booked it (or an Admin) can cancel
-    const isOwner = registration.user_id.toString() === req.user.id;
-    const isAdmin = req.user.role === 'Club Admin' || req.user.role === 'Uni Admin';
-    if (!isOwner && !isAdmin) {
-      return res.status(403).json({ success: false, message: "Access denied: You can only cancel your own registrations." });
+    const event = await Event.findById(registration.event_id).lean();
+    const ability = req.ability || defineAbilityFor(req.user);
+    if (!ability.can("cancel", toEventRegistrationSubject(registration, event))) {
+      return res.status(403).json({
+        success: false,
+        message: "Access denied: You can only cancel your own registrations.",
+      });
     }
 
     await Event.findByIdAndUpdate(
       registration.event_id,
       { $pull: { participants: registration.user_id } }
     );
+
+    if (registration.ticket_path) {
+      const fileName = path.basename(registration.ticket_path);
+      const filePath = path.join(process.cwd(), "tickets", fileName);
+      if (fs.existsSync(filePath)) {
+        fs.unlinkSync(filePath);
+      }
+    }
 
     await EventRegister.findByIdAndDelete(regId);
 
@@ -204,7 +218,6 @@ export const verifyAndCheckIn = async (req, res) => {
       return res.status(400).json({ success: false, message: "No QR code detected" });
     }
 
-    // Extract regId from raw string or JSON payload
     let regId = qrData;
     try {
       const parsed = JSON.parse(qrData);
@@ -213,9 +226,8 @@ export const verifyAndCheckIn = async (req, res) => {
       // Raw string format
     }
 
-    regId = String(regId).trim().replace(/^#/, '');
+    regId = String(regId).trim().replace(/^#/, "");
 
-    // Lookup registration with populated event and user details
     const registration = await EventRegister.findOne({ eventReg_id: regId })
       .populate("user_id", "firstName lastName email studentId")
       .populate("event_id");
@@ -228,14 +240,19 @@ export const verifyAndCheckIn = async (req, res) => {
       });
     }
 
-    // 🔒 1. EVENT MISMATCH CHECK (Stops wrong-event check-in BEFORE marking checkedIn)
-    if (eventId) {
-      const orConditions = [{ event_id: eventId }];
-      if (mongoose.isValidObjectId(eventId)) {
-        orConditions.push({ _id: eventId });
-      }
-      const targetEvent = await Event.findOne({ $or: orConditions });
+    const eventForCheck = registration.event_id;
+    const ability = req.ability || defineAbilityFor(req.user);
+    if (eventForCheck && !ability.can("checkIn", toEventSubject(eventForCheck))) {
+      return res.status(403).json({
+        success: false,
+        status: "FORBIDDEN",
+        message: "Access denied: You cannot check in participants for this event.",
+      });
+    }
 
+    // 1. EVENT MISMATCH CHECK
+    if (eventId) {
+      const targetEvent = await findEventByIdentifier(eventId);
       const registeredEventId = registration.event_id?._id || registration.event_id;
       if (targetEvent && registeredEventId && registeredEventId.toString() !== targetEvent._id.toString()) {
         const ticketEventTitle = registration.event_id?.title || "another event";
@@ -248,34 +265,47 @@ export const verifyAndCheckIn = async (req, res) => {
       }
     }
 
-    // 🔒 2. ANTI-FRAUD DUPLICATE CHECK: Deny if already checked in
+    // 2. ANTI-FRAUD DUPLICATE CHECK
     if (registration.checkedIn) {
-      const timeStr = registration.checkedInAt 
-        ? new Date(registration.checkedInAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) 
-        : 'earlier';
+      const timeStr = registration.checkedInAt
+        ? new Date(registration.checkedInAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+        : "earlier";
       return res.status(409).json({
         success: false,
         status: "DUPLICATE",
-        message: `DUPLICATE TICKET! Already used at ${timeStr} by ${registration.user_id?.firstName || 'Student'}. Multiple entries forbidden!`,
+        message: `DUPLICATE TICKET! Already used at ${timeStr} by ${registration.user_id?.firstName || "Student"}. Multiple entries forbidden!`,
         registration,
       });
     }
 
-    // ✅ 3. APPROVE FIRST-TIME ENTRY & SAVE
+    // 3. APPROVE FIRST-TIME ENTRY & AWARD ATTENDANCE XP
     registration.checkedIn = true;
     registration.checkedInAt = new Date();
     await registration.save();
 
+    if (eventForCheck) {
+      const club = eventForCheck.club_id
+        ? await Club.findOne({ club_id: eventForCheck.club_id }).select("_id").lean()
+        : null;
+      await awardXP(
+        registration.user_id?._id || registration.user_id,
+        club?._id,
+        "EVENT_ATTENDED",
+        eventForCheck._id
+      );
+    }
+
     return res.status(200).json({
       success: true,
       status: "APPROVED",
-      message: `Access Granted! Welcome, ${registration.user_id?.firstName || 'Student'}!`,
+      message: `Access Granted! Welcome, ${registration.user_id?.firstName || "Student"}!`,
       registration,
     });
   } catch (error) {
     return res.status(500).json({ success: false, message: error.message });
   }
 };
+
 // ==========================================
 // 6. MANUAL CHECK-IN TOGGLE (TABLE CHECKBOX)
 // ==========================================
@@ -283,15 +313,37 @@ export const toggleCheckInManual = async (req, res) => {
   try {
     const { id } = req.params;
     const registration = await EventRegister.findById(id)
-      .populate("user_id", "firstName lastName email studentId");
+      .populate("user_id", "firstName lastName email studentId")
+      .populate("event_id");
 
     if (!registration) {
       return res.status(404).json({ success: false, message: "Registration not found" });
     }
 
+    const eventForCheck = registration.event_id;
+    const ability = req.ability || defineAbilityFor(req.user);
+    if (eventForCheck && !ability.can("checkIn", toEventSubject(eventForCheck))) {
+      return res.status(403).json({
+        success: false,
+        message: "Access denied: You cannot modify attendance for this event.",
+      });
+    }
+
     registration.checkedIn = !registration.checkedIn;
     registration.checkedInAt = registration.checkedIn ? new Date() : null;
     await registration.save();
+
+    if (registration.checkedIn && eventForCheck) {
+      const club = eventForCheck.club_id
+        ? await Club.findOne({ club_id: eventForCheck.club_id }).select("_id").lean()
+        : null;
+      await awardXP(
+        registration.user_id?._id || registration.user_id,
+        club?._id,
+        "EVENT_ATTENDED",
+        eventForCheck._id
+      );
+    }
 
     return res.status(200).json({
       success: true,

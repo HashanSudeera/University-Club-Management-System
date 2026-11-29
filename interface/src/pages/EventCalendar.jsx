@@ -2,9 +2,9 @@ import React, { useState, useEffect } from 'react';
 import FullCalendar from '@fullcalendar/react';
 import dayGridPlugin from '@fullcalendar/daygrid';
 import interactionPlugin from '@fullcalendar/interaction';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router-dom';
 import axios from 'axios';
-import { CalendarDays, Clock, MapPin, Sparkles } from 'lucide-react';
+import { CalendarDays, Clock, Plus, Sparkles } from 'lucide-react';
 
 // Layout Components
 import TopNavbar from '../components/Dashboard/TopNavbar.jsx';
@@ -104,12 +104,23 @@ export default function EventCalendar() {
                   </div>
                 </div>
 
-                {/* Right Badges & Legend */}
+                {/* Right Badges & Add Event Control */}
                 <div className="flex items-center gap-3">
                   <div className="flex items-center gap-1.5 bg-blue-50 border border-blue-200 px-3.5 py-1.5 rounded-full text-xs font-bold text-blue-900 shadow-sm">
                     <Sparkles size={14} className="text-amber-500" />
-                    <span>{events.length} Scheduled {events.length === 1 ? 'Event' : 'Events'}</span>
+                    <span>
+                      {loading ? 'Loading...' : `${events.length} Scheduled ${events.length === 1 ? 'Event' : 'Events'}`}
+                    </span>
                   </div>
+                  <Can I="create" a="Event">
+                    <Link
+                      to="/AddEvent"
+                      className="inline-flex items-center gap-1.5 bg-[#031428] hover:bg-blue-900 text-white px-4 py-2 rounded-xl text-xs font-bold transition-colors shadow-sm"
+                    >
+                      <Plus size={14} />
+                      Add Event
+                    </Link>
+                  </Can>
                 </div>
               </div>
 
