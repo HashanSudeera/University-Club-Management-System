@@ -21,7 +21,7 @@ import SmallFullCalendar from '../../components/Dashboard/SmallCalendar.jsx';
 
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer, Legend } from 'recharts';
 
-// Dummy data
+//  Dummy data
 const dummyClubData = [
   { name: 'Art Club', memberCount: 100 },
   { name: 'Sports Club', memberCount: 220 },
