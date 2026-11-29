@@ -13,7 +13,6 @@ import clubadminRoutes from './routes/clubAdmin.js';
 import clubRoutes from "./routes/club.js";
 
 const app = express();
-app.use(express.json());
 app.use(
     cors({
         origin: "http://localhost:5173", //frontend URL
@@ -21,7 +20,7 @@ app.use(
     })
 );
 app.use(cookieParser());
-app.use(express.json());
+app.use(express.json({ limit: "10mb" }));
 
 //mmiddleware
 app.use((req, res, next) => {

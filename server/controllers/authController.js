@@ -1,6 +1,8 @@
 //models
 import User from "../models/User.js";
 import OTP from "../models/OTP.js";
+import XpLog from "../models/XpLog.js";
+import Membership from "../models/Membership.js";
 
 //authentication librarys
 import bcrypt from "bcrypt";
@@ -12,6 +14,7 @@ import { REFRESH_TOKEN_SECRET, ACCESS_TOKEN_SECRET } from "../config.js";
 
 //utilits
 import getNextSequence from "../utils/generateId.js";
+import { calculateGlobalTier, getGlobalRankStats, getGlobalLeaderboard } from "../utils/gamification.js";
 import otpGenerator from 'otp-generator';
 
 
@@ -79,7 +82,9 @@ const register = async (req, res) => {
         address: user.address,
         email: user.email,
         role: user.role,
-        academicYear: user.academicYear
+        academicYear: user.academicYear,
+        xp: user.xp ?? 0,
+        tier: user.tier || calculateGlobalTier(user.xp ?? 0),
       },
     });
 
@@ -133,6 +138,14 @@ const login = async (req, res) => {
       sameSite: "strict",
       maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
     });
+
+    const execMemberships = await Membership.find({
+      user_id: user._id,
+      club_role: { $in: ["Secretary", "Treasure"] },
+    })
+      .populate("club_id", "club_id")
+      .lean();
+
     //send access token and user data to frontend
     res.status(200).json({
       accessToken,
@@ -144,6 +157,13 @@ const login = async (req, res) => {
         email: user.email,
         role: user.role,
         academicYear: user.academicYear,
+        xp: user.xp ?? 0,
+        tier: user.tier || calculateGlobalTier(user.xp ?? 0),
+        memberships: execMemberships.map((m) => ({
+          clubMongoId: m.club_id?._id ? String(m.club_id._id) : m.club_id ? String(m.club_id) : undefined,
+          clubCustomId: m.club_id?.club_id,
+          club_role: m.club_role,
+        })),
       },
     });
 
@@ -178,6 +198,13 @@ const refreshToken = async (req, res) => {
       { expiresIn: "15m" }
     );
 
+    const execMemberships = await Membership.find({
+      user_id: user._id,
+      club_role: { $in: ["Secretary", "Treasure"] },
+    })
+      .populate("club_id", "club_id")
+      .lean();
+
     res.status(200).json({
       accessToken: newAccessToken,
       user: {
@@ -188,6 +215,13 @@ const refreshToken = async (req, res) => {
         email: user.email,
         role: user.role,
         academicYear: user.academicYear,
+        xp: user.xp ?? 0,
+        tier: user.tier || calculateGlobalTier(user.xp ?? 0),
+        memberships: execMemberships.map((m) => ({
+          clubMongoId: m.club_id?._id ? String(m.club_id._id) : m.club_id ? String(m.club_id) : undefined,
+          clubCustomId: m.club_id?.club_id,
+          club_role: m.club_role,
+        })),
       },
     });
   } catch (error) {
@@ -214,13 +248,95 @@ const logout = (req, res) => {
 
 const getProfile = async (req, res) => {
   try {
-    const user = await User.findById(req.user.id).select("-password");
+    const user = await User.findById(req.user.id).select("-password").populate("clubs");
     if (!user) {
       return res.status(404).json({ message: "User not found" });
     }
-    res.status(200).json(user);
+
+    const [memberships, rankStats] = await Promise.all([
+      Membership.find({ user_id: req.user.id })
+        .populate("club_id", "club_id club_name category description banner_path logo_path status")
+        .sort({ join_date: -1 }),
+      getGlobalRankStats(),
+    ]);
+
+    const summedClubXp = memberships.reduce(
+      (sum, m) => sum + Math.max(0, Number(m.xp) || 0),
+      0
+    );
+    const resolvedGlobalXp = memberships.length > 0 ? summedClubXp : Math.max(0, Number(user.xp) || 0);
+    const resolvedGlobalTier = calculateGlobalTier(resolvedGlobalXp);
+
+    if (user.xp !== resolvedGlobalXp || user.tier !== resolvedGlobalTier) {
+      user.xp = resolvedGlobalXp;
+      user.tier = resolvedGlobalTier;
+      await user.save();
+    }
+
+    res.status(200).json({
+      ...user.toObject(),
+      xp: resolvedGlobalXp,
+      tier: resolvedGlobalTier,
+      memberships,
+      rankStats,
+    });
   } catch (error) {
     console.error("Error fetching profile:", error);
+    return res.status(500).json({ message: "Server error" });
+  }
+};
+
+const getRankStats = async (req, res) => {
+  try {
+    const [stats, leaderboard] = await Promise.all([
+      getGlobalRankStats(),
+      getGlobalLeaderboard(25),
+    ]);
+    return res.status(200).json({ success: true, data: stats, leaderboard });
+  } catch (error) {
+    console.error("Error fetching global rank stats:", error);
+    return res.status(500).json({ success: false, message: "Server error" });
+  }
+};
+
+const updateProfile = async (req, res) => {
+  try {
+    const { firstName, lastName, address, academicYear } = req.body || {};
+    const updates = {};
+    if (firstName !== undefined) updates.firstName = firstName;
+    if (lastName !== undefined) updates.lastName = lastName;
+    if (address !== undefined) updates.address = address;
+    if (academicYear !== undefined) updates.academicYear = academicYear;
+
+    const updated = await User.findByIdAndUpdate(
+      req.user.id,
+      { $set: updates },
+      { new: true, runValidators: true }
+    ).select("-password");
+
+    if (!updated) {
+      return res.status(404).json({ message: "User not found" });
+    }
+    return res.status(200).json({ message: "Profile updated successfully", user: updated });
+  } catch (error) {
+    console.error("Error updating profile:", error);
+    return res.status(500).json({ message: error.message || "Server error" });
+  }
+};
+
+const getXpHistory = async (req, res) => {
+  try {
+    const { clubId } = req.query;
+    const filter = { userId: req.user.id };
+    if (clubId) filter.clubId = clubId;
+
+    const logs = await XpLog.find(filter)
+      .populate("clubId", "club_id club_name")
+      .sort({ createdAt: -1 })
+      .limit(25);
+    return res.status(200).json({ success: true, data: logs });
+  } catch (error) {
+    console.error("Error fetching XP history:", error);
     return res.status(500).json({ message: "Server error" });
   }
 };
@@ -311,4 +427,4 @@ const resetPassword = async (req, res) => {
 
 
 
-export { register, login, refreshToken, logout, getProfile ,generate_OTP , verifyOTP , resetPassword};
+export { register, login, refreshToken, logout, getProfile, updateProfile, getXpHistory, getRankStats, generate_OTP, verifyOTP, resetPassword };
