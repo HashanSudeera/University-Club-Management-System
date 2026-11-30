@@ -13,6 +13,8 @@ import clubadminRoutes from './routes/clubAdmin.js';
 import clubRoutes from "./routes/club.js";
 import { startTicketCleanup } from "./utils/ticketCleanup.js";
 
+import userRoutes from "./routes/userRoutes.js";
+
 const app = express();
 app.use(
     cors({
@@ -38,6 +40,7 @@ app.use("/api/eventRegisters", eventRegisterRoutes);
 app.use("/api/admin", adminRoutes);
 app.use("/api/clubadmin", clubadminRoutes);
 app.use("/api/clubs", clubRoutes);
+app.use("/api/users", userRoutes);
 
 //connect Mongo database
 mongoose.connect(MONGO_URL)

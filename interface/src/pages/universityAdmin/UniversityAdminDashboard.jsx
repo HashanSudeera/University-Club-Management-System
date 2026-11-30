@@ -22,12 +22,12 @@ import SmallFullCalendar from '../../components/Dashboard/SmallCalendar.jsx';
 
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer, Legend } from 'recharts';
 
-// Dummy data
+//  Dummy data
 const dummyClubData = [
-  { name: 'Art Club', memberCount: 30 },
-  { name: 'Sports Club', memberCount: 20 },
-  { name: 'IT Club', memberCount: 40 },
-  { name: 'Drama Club', memberCount: 10 }
+  { name: 'Art Club', memberCount: 100 },
+  { name: 'Sports Club', memberCount: 220 },
+  { name: 'IT Club', memberCount: 125 },
+  { name: 'Drama Club', memberCount: 95 }
 ];
 
 //Pie chart blue theam colors
