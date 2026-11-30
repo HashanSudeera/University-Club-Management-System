@@ -1,71 +1,114 @@
-// import User model   
-import User from '../models/User.js'; 
+import User from "../models/User.js";
 import bcrypt from "bcrypt";
+import { defineAbilityFor, toUserProfileSubject } from "../rbac/ability.js";
 
-// Profile update function
+// Update user profile (scoped via CASL UserProfile ability)
 export const updateUserProfile = async (req, res) => {
   try {
-    // catch Frontend data
-    const { firstName, lastName, phone, universityEmail, address, password } = req.body;
-    
-    // grt logged user ID එක 
-    const userId = req.body.userId; 
+    const { firstName, lastName, phone, universityEmail, address, password } = req.body || {};
+    const targetUserId = req.body?.userId || req.user?.id;
 
-    if (!userId) {
-      return res.status(400).json({ message: "User ID not enter" });
+    if (!targetUserId) {
+      return res.status(400).json({ message: "User ID is required" });
     }
 
-    // update Database   
-    const updateData = {
-        firstName,
-        lastName,
-        phone,
-        universityEmail,
-        address
-      };
+    const ability = req.ability || defineAbilityFor(req.user);
+    if (!ability.can("update", toUserProfileSubject(targetUserId))) {
+      return res.status(403).json({ message: "Access denied: you can only update your own profile" });
+    }
 
-    if (password && password.trim() !== "") {     //hash new password
+    const updateData = {};
+    if (firstName !== undefined) updateData.firstName = String(firstName).trim();
+    if (lastName !== undefined) updateData.lastName = String(lastName).trim();
+    if (phone !== undefined) updateData.phone = String(phone).trim();
+    if (universityEmail !== undefined) updateData.universityEmail = String(universityEmail).trim();
+    if (address !== undefined) updateData.address = String(address).trim();
+
+    if (password && password.trim() !== "") {
+      if (password.trim().length < 8) {
+        return res.status(400).json({ message: "Password must be at least 8 characters" });
+      }
       const salt = await bcrypt.genSalt(10);
-      updateData.password = await bcrypt.hash(password, salt);
+      updateData.password = await bcrypt.hash(password.trim(), salt);
     }
 
-    // update Database   
     const updatedUser = await User.findByIdAndUpdate(
-      userId,
-      updateData, 
-      { new: true } 
-    );
+      targetUserId,
+      { $set: updateData },
+      { new: true, runValidators: true }
+    ).select("-password");
 
     if (!updatedUser) {
-      return res.status(404).json({ message: "Can't Find User " });
+      return res.status(404).json({ message: "User not found" });
     }
 
-    // successfull response
     res.status(200).json({
-      message: "Profile update successfuly!",
-      user: updatedUser
+      message: "Profile updated successfully!",
+      user: updatedUser,
     });
-
   } catch (error) {
     console.error("Profile Update Error:", error);
-    res.status(500).json({ message: "server error. try again!" });
+    res.status(500).json({ message: "Server error. Please try again!" });
   }
 };
 
-// Backend data request route,for display current details in frontend
+// Get user profile details without password hash (scoped via CASL UserProfile ability)
 export const getUserProfile = async (req, res) => {
-    try {
-        const userId = req.params.userId; //  catch ID from URL
-        const user = await User.findById(userId); // find user in DB accordin that ID
-        
-        if (!user) {
-            return res.status(404).json({ message: "User not found" });
-        }
-        
-        // if found user, pass to frontend
-        res.status(200).json(user);
-    } catch (error) {
-        res.status(500).json({ message: error.message });
+  try {
+    const targetUserId = req.params.userId;
+
+    const ability = req.ability || defineAbilityFor(req.user);
+    if (!ability.can("read", toUserProfileSubject(targetUserId))) {
+      return res.status(403).json({ message: "Access denied: you can only view your own profile" });
     }
+
+    const user = await User.findById(targetUserId).select("-password");
+    if (!user) {
+      return res.status(404).json({ message: "User not found" });
+    }
+
+    res.status(200).json(user);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
 };
 
+// Upload & save user profile photo (scoped via CASL UserProfile ability)
+export const uploadProfilePhoto = async (req, res) => {
+  try {
+    const targetUserId = req.body?.userId || req.user?.id;
+    if (!targetUserId) {
+      return res.status(400).json({ message: "User ID is required" });
+    }
+
+    const ability = req.ability || defineAbilityFor(req.user);
+    if (!ability.can("update", toUserProfileSubject(targetUserId))) {
+      return res.status(403).json({ message: "Access denied: you can only update your own photo" });
+    }
+
+    if (!req.file) {
+      return res.status(400).json({ message: "Please select an image file to upload" });
+    }
+
+    const photoPath = `/uploads/profiles/${req.file.filename}`;
+    const updatedUser = await User.findByIdAndUpdate(
+      targetUserId,
+      { $set: { profilePhoto: photoPath } },
+      { new: true }
+    ).select("-password");
+
+    if (!updatedUser) {
+      return res.status(404).json({ message: "User not found" });
+    }
+
+    res.status(200).json({
+      message: "Profile photo updated",
+      photo: photoPath,
+      profilePhoto: photoPath,
+      user: updatedUser,
+    });
+  } catch (error) {
+    console.error("Profile Photo Upload Error:", error);
+    res.status(500).json({ message: error.message || "Could not upload profile photo" });
+  }
+};

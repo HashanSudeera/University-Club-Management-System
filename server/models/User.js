@@ -23,6 +23,10 @@ const userSchema = new mongoose.Schema(
       type: String,
       required: false
     },
+    profilePhoto: {
+      type: String,
+      required: false
+    },
     address: {
       type: String,
       required: true,

@@ -87,6 +87,13 @@ export const toEventRegistrationSubject = (registration, event) => {
 };
 
 /**
+ * Wrap a UserProfile target userId as a CASL subject so users can only view/edit
+ * their own profile unless they have Uni Admin management access.
+ */
+export const toUserProfileSubject = (targetUserId) =>
+  targetUserId ? subject("UserProfile", { userId: String(targetUserId) }) : "UserProfile";
+
+/**
  * Apply per-club executive permissions (Secretary / Treasure) from memberships.
  *
  * Treasure:
@@ -215,6 +222,7 @@ export const defineAbilityFor = (user) => {
       });
       can("cancel", "EventRegistration", { userId });
       can("cancel", "EventRegistration", { createdBy: userId });
+      can(["read", "update"], "UserProfile", { userId });
     }
 
     for (const clubIdentifier of managedClubIds) {
@@ -240,7 +248,7 @@ export const defineAbilityFor = (user) => {
     can(["create", "read", "register", "attend", "feedback", "volunteer"], "Event");
     can(["create", "read"], "Announcement");
     can(["read", "viewOwnClubProgress", "viewMemberRank"], "Ranking");
-    can("read", ["UserProfile", "ClubMemberProfile"]);
+    can("read", "ClubMemberProfile");
 
     grantExecutiveMembershipAbilities(can, user.memberships);
     return build();
@@ -254,11 +262,12 @@ export const defineAbilityFor = (user) => {
   if (userId) {
     can("delete", "ClubComment", { userId });
     can("cancel", "EventRegistration", { userId });
+    can(["read", "update"], "UserProfile", { userId });
   }
   can(["read", "register", "attend", "feedback", "volunteer"], "Event");
   can("read", "Announcement");
   can(["read", "viewMemberRank"], "Ranking");
-  can("read", ["UserProfile", "ClubMemberProfile"]);
+  can("read", "ClubMemberProfile");
 
   grantExecutiveMembershipAbilities(can, user.memberships);
   return build();
