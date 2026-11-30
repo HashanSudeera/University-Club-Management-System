@@ -175,7 +175,7 @@ export const getGlobalRankStats = async () => {
 export const getGlobalLeaderboard = async (limit = 25) => {
   const [users, membershipCounts] = await Promise.all([
     User.find({ role: { $ne: "Uni Admin" } })
-      .select("user_id firstName lastName academicYear role xp tier clubs")
+      .select("user_id firstName lastName academicYear role xp tier clubs profilePhoto")
       .lean(),
     Membership.aggregate([
       {
@@ -211,6 +211,7 @@ export const getGlobalLeaderboard = async (limit = 25) => {
         firstName: u.firstName,
         lastName: u.lastName,
         academicYear: u.academicYear,
+        profilePhoto: u.profilePhoto || "",
         clubCount: stats?.clubCount ?? (u.clubs?.length || 0),
         xp,
         tier: calculateGlobalTier(xp),

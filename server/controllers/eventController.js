@@ -90,7 +90,7 @@ export const createEvent = async (req, res) => {
 export const getAllEvents = async (req, res) => {
   try {
     const events = await Event.find()
-      .populate("participants", "user_id firstName lastName email")
+      .populate("participants", "user_id firstName lastName email profilePhoto")
       .sort({ createdAt: -1, _id: -1 });
     return res.status(200).json({ success: true, data: events });
   } catch (error) {
@@ -107,7 +107,7 @@ export const getEventById = async (req, res) => {
     if (!event) {
       return res.status(404).json({ success: false, message: "Event not found" });
     }
-    await event.populate("participants", "user_id firstName lastName email");
+    await event.populate("participants", "user_id firstName lastName email profilePhoto");
     return res.status(200).json({ success: true, data: event });
   } catch (error) {
     return res.status(500).json({ success: false, message: error.message });

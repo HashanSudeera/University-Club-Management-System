@@ -29,7 +29,7 @@ export const getAdminClub = async (req, res) => {
         path: "membership",
         populate: {
           path: "user_id",
-          select: "user_id firstName lastName email academicYear createdAt"
+          select: "user_id firstName lastName email academicYear profilePhoto createdAt"
         }
       })
       .populate('event')
@@ -37,8 +37,8 @@ export const getAdminClub = async (req, res) => {
       .populate({
         path: 'club_post',
         populate: [
-          { path: 'comments.user_id', select: 'user_id firstName lastName' },
-          { path: 'reactions.user_id', select: 'user_id firstName lastName' }
+          { path: 'comments.user_id', select: 'user_id firstName lastName profilePhoto' },
+          { path: 'reactions.user_id', select: 'user_id firstName lastName profilePhoto' }
         ]
       });
 

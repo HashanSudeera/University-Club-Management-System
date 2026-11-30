@@ -18,6 +18,7 @@ import { TierBadge } from '../components/MemberTierCard';
 import { useAuth } from '../context/AuthContext';
 import { useAbility, Can } from '@casl/react';
 import { CLUB_ROLES } from '../rbac/ability';
+import UserAvatar from '../components/UserAvatar';
 
 const API_BASE_URL = 'http://localhost:4000';
 
@@ -25,17 +26,6 @@ const ROLE_BADGE_STYLES = {
   Secretary: 'bg-blue-100 text-blue-900',
   Treasure: 'bg-emerald-100 text-emerald-800',
   Member: 'bg-slate-100 text-slate-700',
-};
-
-const getInitials = (firstName = '', lastName = '') => {
-  const full = `${firstName} ${lastName}`.trim();
-  if (!full) return 'M';
-  return full
-    .split(' ')
-    .map((p) => p[0])
-    .join('')
-    .toUpperCase()
-    .slice(0, 2);
 };
 
 export default function ClubMemberManage() {
@@ -570,9 +560,12 @@ export default function ClubMemberManage() {
                               </td>
                               <td className="p-4">
                                 <div className="flex items-center gap-3">
-                                  <div className="w-10 h-10 rounded-full bg-blue-100 flex items-center justify-center text-blue-500 font-bold text-large-body shrink-0">
-                                    {getInitials(userObj.firstName, userObj.lastName)}
-                                  </div>
+                                  <UserAvatar
+                                    src={userObj.profilePhoto}
+                                    name={fullName}
+                                    sizeClass="w-10 h-10"
+                                    fallbackClassName="bg-blue-100 text-blue-500 font-bold text-large-body"
+                                  />
                                   <div>
                                     <div className="font-bold text-blue-900 text-regular-body flex items-center gap-2 flex-wrap">
                                       <span>{fullName}</span>
@@ -871,9 +864,12 @@ export default function ClubMemberManage() {
                       className="p-3 flex items-center justify-between gap-3 hover:bg-slate-50 transition-colors"
                     >
                       <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-9 h-9 rounded-full bg-blue-100 text-blue-800 flex items-center justify-center text-xs font-bold shrink-0">
-                          {getInitials(candidate.firstName, candidate.lastName)}
-                        </div>
+                        <UserAvatar
+                          src={candidate.profilePhoto}
+                          name={candidateName}
+                          sizeClass="w-9 h-9"
+                          fallbackClassName="bg-blue-100 text-blue-800 text-xs font-bold"
+                        />
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <p className="text-sm font-bold text-[#0b1b32] truncate">
