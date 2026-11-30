@@ -139,7 +139,7 @@ export const getEventParticipants = async (req, res) => {
     }
 
     const participants = await EventRegister.find({ event_id: event._id })
-      .populate("user_id", "firstName lastName email academicYear address")
+      .populate("user_id", "firstName lastName email academicYear address profilePhoto")
       .sort({ createdAt: -1 });
 
     return res.status(200).json({
@@ -229,7 +229,7 @@ export const verifyAndCheckIn = async (req, res) => {
     regId = String(regId).trim().replace(/^#/, "");
 
     const registration = await EventRegister.findOne({ eventReg_id: regId })
-      .populate("user_id", "firstName lastName email studentId")
+      .populate("user_id", "firstName lastName email studentId profilePhoto")
       .populate("event_id");
 
     if (!registration) {
@@ -313,7 +313,7 @@ export const toggleCheckInManual = async (req, res) => {
   try {
     const { id } = req.params;
     const registration = await EventRegister.findById(id)
-      .populate("user_id", "firstName lastName email studentId")
+      .populate("user_id", "firstName lastName email studentId profilePhoto")
       .populate("event_id");
 
     if (!registration) {

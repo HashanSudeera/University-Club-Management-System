@@ -36,6 +36,7 @@ import { Html5Qrcode } from 'html5-qrcode';
 import TopNavbar from '../components/Dashboard/TopNavbar.jsx';
 import SideNavbar from '../components/Dashboard/SideNavbar.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
+import UserAvatar from '../components/UserAvatar.jsx';
 
 // Executive Color Palette for Charts
 const CHART_COLORS = [
@@ -407,12 +408,6 @@ const EventParticipants = () => {
     toast.success(`Copied ${label} to clipboard!`);
   };
 
-  const getInitials = (firstName, lastName) => {
-    const f = firstName ? firstName.charAt(0).toUpperCase() : '';
-    const l = lastName ? lastName.charAt(0).toUpperCase() : '';
-    return f + l || 'U';
-  };
-
   const getAvatarGradient = (name = '') => {
     const gradients = [
       'from-blue-600 to-indigo-900',
@@ -734,7 +729,6 @@ const EventParticipants = () => {
                               const attendeeYear = p.user_id?.academicYear || p.addons?.academicYear || 'N/A';
                               const fullName = `${p.user_id?.firstName || ''} ${p.user_id?.lastName || ''}`.trim() || 'Anonymous Student';
                               const email = p.user_id?.email || 'No email provided';
-                              const initials = getInitials(p.user_id?.firstName, p.user_id?.lastName);
                               const yearStyle = getYearBadge(attendeeYear);
 
                               return (
@@ -750,9 +744,14 @@ const EventParticipants = () => {
                                   {/* Attendee Profile Cell */}
                                   <td className="py-4 px-5">
                                     <div className="flex items-center gap-3">
-                                      <div className={`w-10 h-10 rounded-2xl bg-gradient-to-tr ${getAvatarGradient(fullName)} text-white flex items-center justify-center font-extrabold text-xs shadow-sm ring-2 ring-white shrink-0`}>
-                                        {initials}
-                                      </div>
+                                      <UserAvatar
+                                        src={p.user_id?.profilePhoto}
+                                        name={fullName}
+                                        sizeClass="w-10 h-10"
+                                        shapeClass="rounded-2xl"
+                                        className="shadow-sm ring-2 ring-white"
+                                        fallbackClassName={`bg-gradient-to-tr ${getAvatarGradient(fullName)} text-white font-extrabold text-xs`}
+                                      />
 
                                       <div className="min-w-0">
                                         <div className="flex items-center gap-1.5">

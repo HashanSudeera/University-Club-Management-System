@@ -1,13 +1,59 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect } from "react";
 import axios from "axios";
 import toast, { Toaster } from "react-hot-toast";
-import { useAbility } from "@casl/react";
+import { useAbility, Can } from "@casl/react";
 import { useAuth } from "../context/AuthContext";
 import Navbar from "../components/Navbar";
+import ImageUploadModal from "../components/ImageUploadModal";
+import MemberTierCard, { TierBadge } from "../components/MemberTierCard";
 
 const API_BASE_URL = "http://localhost:4000";
 const API = `${API_BASE_URL}/api/users`;
-const MAX_PHOTO_MB = 2;
+
+const GLOBAL_TIER_THEMES = {
+  Bronze: {
+    bannerStyle: {
+      background: "linear-gradient(135deg, #2b180b 0%, #6b3d1c 55%, #3a200d 100%)",
+    },
+    ringColor: "#CD7F32",
+    barColor: "#CD7F32",
+    badgeBg: "#F7EBDD",
+    badgeText: "#8A4F16",
+  },
+  Silver: {
+    bannerStyle: {
+      background: "linear-gradient(135deg, #334155 0%, #64748b 52%, #475569 100%)",
+    },
+    ringColor: "#CBD5E1",
+    barColor: "#64748B",
+    badgeBg: "#F1F5F9",
+    badgeText: "#334155",
+  },
+  Gold: {
+    bannerStyle: {
+      background: "linear-gradient(135deg, #422b04 0%, #9a670a 55%, #4d3204 100%)",
+    },
+    ringColor: "#FFD700",
+    barColor: "#E2B33C",
+    badgeBg: "#FBF3DB",
+    badgeText: "#7A5A06",
+  },
+  Default: {
+    bannerStyle: {
+      background: "linear-gradient(135deg, #000c1a 0%, #0B1F44 100%)",
+    },
+    ringColor: "#E2B33C",
+    barColor: "#E2B33C",
+    badgeBg: "#FBF3DB",
+    badgeText: "#7A5A06",
+  },
+};
+
+const calculateGlobalTier = (xp = 0) => {
+  if (xp >= 650) return "Gold";
+  if (xp >= 350) return "Silver";
+  return "Bronze";
+};
 
 const resolvePhotoUrl = (path) => {
   if (!path) return "";
@@ -20,6 +66,11 @@ const resolvePhotoUrl = (path) => {
     return path;
   }
   return `${API_BASE_URL}${path.startsWith("/") ? path : `/${path}`}`;
+};
+
+const getPhotoPosition = (path) => {
+  const match = String(path || "").match(/#pos=(\d+(?:\.\d+)?),(\d+(?:\.\d+)?)$/);
+  return match ? `${match[1]}% ${match[2]}%` : "50% 50%";
 };
 
 // Small helper components
@@ -143,6 +194,11 @@ function UserProfile() {
   const [formData, setFormData] = useState(emptyForm);
   const [savedData, setSavedData] = useState(emptyForm);
   const [readOnly, setReadOnly] = useState({ universityEmail: "", year: "", photo: "" });
+  const [globalGamification, setGlobalGamification] = useState({
+    xp: auth?.user?.xp ?? 0,
+    tier: auth?.user?.tier || "Bronze",
+  });
+  const [memberships, setMemberships] = useState([]);
   const [xpHistory, setXpHistory] = useState([]);
   const [passwords, setPasswords] = useState(emptyPw);
   const [showPw, setShowPw] = useState({ newPassword: false, confirmPassword: false });
@@ -150,14 +206,14 @@ function UserProfile() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [showPhotoModal, setShowPhotoModal] = useState(false);
   const [imgFailed, setImgFailed] = useState(false);
-  const fileInputRef = useRef(null);
 
   const token = auth?.accessToken || localStorage.getItem("token");
   const userId = auth?.user?.id || auth?.user?._id;
   const canViewXp = ability.can("viewMemberRank", "Ranking");
 
-  // Load the current user data and optional XP history from backend
+  // Load user details, global reputation stats, and XP history
   useEffect(() => {
     const fetchUserData = async () => {
       if (!userId || !token) {
@@ -165,10 +221,17 @@ function UserProfile() {
         return;
       }
       try {
-        const [profileRes, historyRes] = await Promise.all([
+        const [profileRes, meRes, historyRes] = await Promise.all([
           axios.get(`${API}/profile/${userId}`, {
             headers: { Authorization: `Bearer ${token}` },
           }),
+          canViewXp
+            ? axios
+                .get(`${API_BASE_URL}/api/auth/me`, {
+                  headers: { Authorization: `Bearer ${token}` },
+                })
+                .catch(() => null)
+            : Promise.resolve(null),
           canViewXp
             ? axios
                 .get(`${API_BASE_URL}/api/auth/xp-history`, {
@@ -193,6 +256,17 @@ function UserProfile() {
           year: data.year || data.academicYear || "",
           photo: data.profilePhoto || data.profileImage || data.avatar || "",
         });
+
+        const meData = meRes?.data;
+        const resolvedXp = meData?.xp ?? data.xp ?? 0;
+        const resolvedTier = meData?.tier || data.tier || calculateGlobalTier(resolvedXp);
+        setGlobalGamification({ xp: resolvedXp, tier: resolvedTier });
+        if (meData) {
+          setMemberships(
+            (meData.memberships || []).filter((m) => m.club_id && typeof m.club_id === "object")
+          );
+        }
+
         setXpHistory(historyRes?.data?.data || []);
         setImgFailed(false);
       } catch (error) {
@@ -224,42 +298,40 @@ function UserProfile() {
     setErrors((prev) => ({ ...prev, [name]: "" }));
   };
 
-  // Upload a new profile photo
-  const handlePhotoChange = async (e) => {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (!file) return;
-
-    if (!file.type.startsWith("image/")) {
-      toast.error("Please choose an image file (JPG, PNG or WebP).");
-      return;
-    }
-    if (file.size > MAX_PHOTO_MB * 1024 * 1024) {
-      toast.error(`Image must be smaller than ${MAX_PHOTO_MB} MB.`);
-      return;
-    }
+  // Persist selected photo from ImageUploadModal
+  const handlePhotoUpload = async (selectedImage) => {
     if (!userId || !token) {
       toast.error("Please log in first.");
       return;
     }
 
     const previousPhoto = readOnly.photo;
-    const previewUrl = URL.createObjectURL(file);
-    setReadOnly((prev) => ({ ...prev, photo: previewUrl }));
+    setReadOnly((prev) => ({ ...prev, photo: selectedImage }));
     setImgFailed(false);
     setUploading(true);
 
     try {
-      const fd = new FormData();
-      fd.append("photo", file);
-      fd.append("userId", userId);
-
-      const res = await axios.post(`${API}/upload-photo`, fd, {
-        headers: { Authorization: `Bearer ${token}` },
-        withCredentials: true,
-      });
-      const serverUrl = res.data?.photo || res.data?.profilePhoto || res.data?.url;
-      if (serverUrl) setReadOnly((prev) => ({ ...prev, photo: serverUrl }));
+      const res = await axios.post(
+        `${API}/upload-photo`,
+        { userId, profilePhoto: selectedImage },
+        {
+          headers: { Authorization: `Bearer ${token}` },
+          withCredentials: true,
+        }
+      );
+      const serverUrl = res.data?.photo || res.data?.profilePhoto || selectedImage;
+      setReadOnly((prev) => ({ ...prev, photo: serverUrl }));
+      setAuth((prev) =>
+        prev
+          ? {
+              ...prev,
+              user: {
+                ...prev.user,
+                profilePhoto: serverUrl,
+              },
+            }
+          : prev
+      );
       toast.success("Profile photo updated");
     } catch (error) {
       console.error("Photo upload error:", error);
@@ -361,6 +433,13 @@ function UserProfile() {
 
   const fullName = `${savedData.firstName} ${savedData.lastName}`.trim() || "Your name";
 
+  const resolvedGlobalTier = canViewXp
+    ? calculateGlobalTier(globalGamification.xp)
+    : null;
+  const activeCardTheme =
+    (resolvedGlobalTier && GLOBAL_TIER_THEMES[resolvedGlobalTier]) ||
+    GLOBAL_TIER_THEMES.Default;
+
   const hasChanges = Boolean(
     Object.keys(formData).some((key) => formData[key].trim() !== savedData[key].trim()) ||
       passwords.newPassword.trim() ||
@@ -405,26 +484,38 @@ function UserProfile() {
       <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6 space-y-8">
         <div>
           <h1 className="text-3xl font-bold tracking-tight text-[#0B1730]">Account settings</h1>
-          <p className="mt-1 text-sm text-[#7B869B]">Manage your personal details and password.</p>
+          <p className="mt-1 text-sm text-[#7B869B]">Manage your personal details, global ranking, and password.</p>
         </div>
 
         <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[310px_1fr]">
-          {/* Left side: photo & completeness */}
+          {/* Left side: tier-themed banner, avatar picker & completeness */}
           <aside className="overflow-hidden rounded-2xl border border-[#E6EAF2] bg-white shadow-sm lg:sticky lg:top-24">
-            <div className="h-24 bg-[#0B1F44]" />
+            <div className="h-24 relative transition-all duration-300" style={activeCardTheme.bannerStyle}>
+              {canViewXp && resolvedGlobalTier && (
+                <div className="absolute top-3 right-3">
+                  <TierBadge
+                    tier={resolvedGlobalTier}
+                    xp={globalGamification.xp}
+                    scope="global"
+                  />
+                </div>
+              )}
+            </div>
             <div className="px-6 pb-6 text-center">
               <div className="group relative -mt-[4.5rem] mx-auto h-36 w-36">
                 <button
                   type="button"
-                  onClick={() => fileInputRef.current?.click()}
+                  onClick={() => setShowPhotoModal(true)}
                   disabled={uploading}
                   aria-label="Change profile photo"
-                  className="relative block h-full w-full overflow-hidden rounded-full border-4 border-white bg-[#E9EDF5] shadow-lg ring-2 ring-[#E2B33C] focus:outline-none focus-visible:ring-4 focus-visible:ring-[#0B1F44]/40 cursor-pointer"
+                  style={{ boxShadow: `0 0 0 3px ${activeCardTheme.ringColor}, 0 10px 25px rgba(11,31,68,0.18)` }}
+                  className="relative block h-full w-full overflow-hidden rounded-full border-4 border-white bg-[#E9EDF5] focus:outline-none focus-visible:ring-4 focus-visible:ring-[#0B1F44]/40 cursor-pointer transition-all duration-300"
                 >
                   {readOnly.photo && !imgFailed ? (
                     <img
                       src={resolvePhotoUrl(readOnly.photo)}
                       alt={fullName}
+                      style={{ objectPosition: getPhotoPosition(readOnly.photo) }}
                       onError={() => setImgFailed(true)}
                       className="h-full w-full object-cover"
                     />
@@ -447,25 +538,25 @@ function UserProfile() {
                     )}
                   </span>
                 </button>
-
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp"
-                  onChange={handlePhotoChange}
-                  className="hidden"
-                />
               </div>
 
               <h2 className="mt-5 text-xl font-semibold text-[#0B1730]">{loading ? "Loading…" : fullName}</h2>
               <p className="mt-1 break-all text-sm text-[#7B869B]">
                 {readOnly.universityEmail || (loading ? "" : "No university email found")}
               </p>
-              {readOnly.year && (
-                <span className="mt-3 inline-block rounded-full bg-[#FBF3DB] px-3 py-1 text-xs font-semibold text-[#7A5A06]">
-                  {readOnly.year}
-                </span>
-              )}
+              <div className="mt-3 flex items-center justify-center gap-2 flex-wrap">
+                {readOnly.year && (
+                  <span
+                    style={{
+                      backgroundColor: activeCardTheme.badgeBg,
+                      color: activeCardTheme.badgeText,
+                    }}
+                    className="inline-block rounded-full px-3 py-1 text-xs font-semibold"
+                  >
+                    {readOnly.year}
+                  </span>
+                )}
+              </div>
 
               <div className="mt-6 border-t border-[#E6EAF2] pt-5 text-left">
                 <div className="mb-2 flex items-center justify-between text-sm">
@@ -474,8 +565,8 @@ function UserProfile() {
                 </div>
                 <div className="h-2 overflow-hidden rounded-full bg-[#E9EDF5]">
                   <div
-                    className="h-full rounded-full bg-[#E2B33C] transition-all duration-500"
-                    style={{ width: `${percent}%` }}
+                    className="h-full rounded-full transition-all duration-500"
+                    style={{ width: `${percent}%`, backgroundColor: activeCardTheme.barColor }}
                   />
                 </div>
                 <ul className="mt-4 space-y-2">
@@ -487,10 +578,25 @@ function UserProfile() {
                   ))}
                 </ul>
               </div>
+
+              {/* Member Tier Card directly below Profile completeness */}
+              <Can I="viewMemberRank" a="Ranking">
+                <div className="mt-5 border-t border-[#E6EAF2] pt-5 text-left">
+                  <MemberTierCard
+                    xp={globalGamification.xp}
+                    tier={resolvedGlobalTier || "Bronze"}
+                    scope="global"
+                    userName={`${fullName} • Global Score (${memberships.length} ${
+                      memberships.length === 1 ? "Club" : "Clubs"
+                    })`}
+                    className="!p-4"
+                  />
+                </div>
+              </Can>
             </div>
           </aside>
 
-          {/* Right side: edit form */}
+          {/* Right column: edit form */}
           <form
             onSubmit={handleSubmit}
             noValidate
@@ -609,6 +715,15 @@ function UserProfile() {
           </div>
         )}
       </main>
+
+      <ImageUploadModal
+        isOpen={showPhotoModal}
+        onClose={() => setShowPhotoModal(false)}
+        title="Update Profile Photo"
+        previewVariant="logo"
+        initialImage={readOnly.photo}
+        onSelectImage={handlePhotoUpload}
+      />
     </div>
   );
 }

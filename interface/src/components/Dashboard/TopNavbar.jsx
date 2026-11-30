@@ -4,6 +4,7 @@ import axios from 'axios';
 import Logo from '/clublink.svg';
 import { useAuth } from '../../context/AuthContext';
 import { useNavigate, Link } from 'react-router-dom';
+import UserAvatar from '../UserAvatar';
 
 const TopNavbar = () => {
   const { auth, setAuth } = useAuth();
@@ -105,9 +106,13 @@ const TopNavbar = () => {
               )}
             </div>
 
-            <div className="w-10 h-10 bg-blue-100 rounded-full flex items-center justify-center text-blue-500 shadow-inner shrink-0">
-              <User size={22} />
-            </div>
+            <UserAvatar
+              src={auth?.user?.profilePhoto}
+              name={fullName}
+              sizeClass="w-10 h-10"
+              fallbackClassName="bg-blue-100 text-blue-500 shadow-inner"
+              fallbackIcon={<User size={22} />}
+            />
 
             <ChevronDown
               size={16}

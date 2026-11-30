@@ -122,7 +122,7 @@ export const searchClubAdminCandidates = async (req, res) => {
     }
 
     const users = await User.find(filter)
-      .select("user_id firstName lastName email role academicYear createdAt")
+      .select("user_id firstName lastName email role academicYear profilePhoto createdAt")
       .sort({ role: 1, firstName: 1 })
       .limit(25)
       .lean();
@@ -324,7 +324,7 @@ export const assignClubAdmin = async (req, res) => {
 
     const populatedMembership = await Membership.findById(membership._id).populate(
       "user_id",
-      "user_id firstName lastName email academicYear role xp tier createdAt"
+      "user_id firstName lastName email academicYear role xp tier profilePhoto createdAt"
     );
 
     res.status(200).json({
@@ -341,6 +341,7 @@ export const assignClubAdmin = async (req, res) => {
           lastName: targetUser.lastName,
           email: targetUser.email,
           role: targetUser.role,
+          profilePhoto: targetUser.profilePhoto || "",
         },
         membership: populatedMembership,
         clubGamification,
@@ -580,12 +581,12 @@ export const getClubById = async (req, res) => {
       : { club_id: id };
 
     const club = await Club.findOne(query)
-      .populate("createdBy", "user_id firstName lastName email")
+      .populate("createdBy", "user_id firstName lastName email profilePhoto")
       .populate({
         path: "membership",
         populate: {
           path: "user_id",
-          select: "user_id firstName lastName email academicYear xp tier createdAt"
+          select: "user_id firstName lastName email academicYear xp tier profilePhoto createdAt"
         }
       })
       .populate("event")
@@ -593,8 +594,8 @@ export const getClubById = async (req, res) => {
       .populate({
         path: "club_post",
         populate: [
-          { path: "comments.user_id", select: "user_id firstName lastName" },
-          { path: "reactions.user_id", select: "user_id firstName lastName" }
+          { path: "comments.user_id", select: "user_id firstName lastName profilePhoto" },
+          { path: "reactions.user_id", select: "user_id firstName lastName profilePhoto" }
         ]
       });
 
@@ -784,8 +785,8 @@ export const updateClubPost = async (req, res) => {
 
     const updatedPost = await post.save();
     await updatedPost.populate([
-      { path: "comments.user_id", select: "user_id firstName lastName" },
-      { path: "reactions.user_id", select: "user_id firstName lastName" }
+      { path: "comments.user_id", select: "user_id firstName lastName profilePhoto" },
+      { path: "reactions.user_id", select: "user_id firstName lastName profilePhoto" }
     ]);
 
     res.status(200).json({
@@ -1074,7 +1075,7 @@ export const updateClubMemberRole = async (req, res) => {
 
     membership.club_role = club_role;
     await membership.save();
-    await membership.populate("user_id", "user_id firstName lastName email academicYear xp tier createdAt");
+    await membership.populate("user_id", "user_id firstName lastName email academicYear xp tier profilePhoto createdAt");
 
     res.status(200).json({
       success: true,
@@ -1219,7 +1220,7 @@ export const joinClub = async (req, res) => {
 
     const updatedMembership = await Membership.findById(newMembership._id).populate(
       "user_id",
-      "user_id firstName lastName email academicYear xp tier createdAt"
+      "user_id firstName lastName email academicYear xp tier profilePhoto createdAt"
     );
 
     res.status(201).json({
@@ -1315,8 +1316,8 @@ const isClubMemberOrAdmin = async (club, req) => {
 
 const populatePostEngagement = (post) =>
   post.populate([
-    { path: "comments.user_id", select: "user_id firstName lastName" },
-    { path: "reactions.user_id", select: "user_id firstName lastName" }
+    { path: "comments.user_id", select: "user_id firstName lastName profilePhoto" },
+    { path: "reactions.user_id", select: "user_id firstName lastName profilePhoto" }
   ]);
 
 

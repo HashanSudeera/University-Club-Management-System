@@ -30,6 +30,7 @@ import SideNavbar from '../components/Dashboard/SideNavbar';
 import ImageUploadModal from '../components/ImageUploadModal';
 import MemberTierCard, { TierBadge } from '../components/MemberTierCard';
 import ClubTierBadge from '../components/ClubTierBadge';
+import UserAvatar from '../components/UserAvatar';
 import { useAbility } from '@casl/react';
 import { useAuth } from '../context/AuthContext';
 import {
@@ -1050,13 +1051,17 @@ function ClubPage() {
               className="border border-gray-200 rounded-xl p-4 bg-[#fafbfd] mb-5 space-y-3"
             >
               <div className="flex items-start gap-3">
-                <div className="w-8 h-8 rounded-full bg-[#0b1b32] text-white flex items-center justify-center text-xs font-bold shrink-0 mt-0.5">
-                  {getInitials(
+                <UserAvatar
+                  src={currentUser?.profilePhoto}
+                  name={
                     currentUser?.firstName
-                      ? `${currentUser.firstName} ${currentUser.lastName || ''}`
+                      ? `${currentUser.firstName} ${currentUser.lastName || ''}`.trim()
                       : club.club_name
-                  )}
-                </div>
+                  }
+                  sizeClass="w-8 h-8"
+                  className="mt-0.5"
+                  fallbackClassName="bg-[#0b1b32] text-white text-xs font-bold"
+                />
                 <div className="flex-1 space-y-2">
                   <input
                     type="text"
@@ -1359,9 +1364,13 @@ function ClubPage() {
                                           className="flex items-start justify-between gap-2 bg-white rounded-lg p-2.5 border border-gray-100"
                                         >
                                           <div className="flex items-start gap-2 min-w-0">
-                                            <div className="w-6 h-6 rounded-full bg-blue-100 text-blue-700 font-bold text-[10px] flex items-center justify-center shrink-0 mt-0.5">
-                                              {getInitials(cName)}
-                                            </div>
+                                            <UserAvatar
+                                              src={cUser?.profilePhoto}
+                                              name={cName}
+                                              sizeClass="w-6 h-6"
+                                              className="mt-0.5"
+                                              fallbackClassName="bg-blue-100 text-blue-700 font-bold text-[10px]"
+                                            />
                                             <div className="min-w-0">
                                               <div className="flex items-center gap-2">
                                                 <span className="text-xs font-bold text-[#0b1b32]">
@@ -1495,9 +1504,12 @@ function ClubPage() {
                 return (
                   <div key={member._id || index} className="py-3 flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-9 h-9 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center text-xs font-bold shrink-0">
-                        {getInitials(memberName)}
-                      </div>
+                      <UserAvatar
+                        src={u?.profilePhoto}
+                        name={memberName}
+                        sizeClass="w-9 h-9"
+                        fallbackClassName="bg-blue-100 text-blue-700 text-xs font-bold"
+                      />
                       <div className="min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
                           <p className="text-sm font-bold text-[#0b1b32] truncate">{memberName}</p>
@@ -1730,12 +1742,14 @@ function ClubPage() {
                           ? `${u.firstName} ${u.lastName || ''}`
                           : u?.name || m.name || 'M';
                         return (
-                          <div
+                          <UserAvatar
                             key={m._id || idx}
-                            className="w-7 h-7 rounded-full bg-sky-400 border-2 border-[#0b1b32] flex items-center justify-center text-[10px] font-bold text-[#0b1b32]"
-                          >
-                            {getInitials(label)}
-                          </div>
+                            src={u?.profilePhoto}
+                            name={label}
+                            sizeClass="w-7 h-7"
+                            className="border-2 border-[#0b1b32]"
+                            fallbackClassName="bg-sky-400 text-[10px] font-bold text-[#0b1b32]"
+                          />
                         );
                       })}
                       {members.length > 3 && (

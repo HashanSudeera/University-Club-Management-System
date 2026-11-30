@@ -15,19 +15,9 @@ import {
 } from '../components/ClubRankStats.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useAbility, Can } from '@casl/react';
+import UserAvatar from '../components/UserAvatar.jsx';
 
 const API_BASE_URL = 'http://localhost:4000';
-
-const getInitials = (firstName = '', lastName = '') => {
-  const full = `${firstName} ${lastName}`.trim();
-  if (!full) return 'M';
-  return full
-    .split(' ')
-    .map((n) => n[0])
-    .join('')
-    .toUpperCase()
-    .slice(0, 2);
-};
 
 function Ranking() {
   const { auth } = useAuth();
@@ -353,9 +343,12 @@ function Ranking() {
                                   #{rankNum}
                                 </div>
 
-                                <div className="w-9 h-9 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center text-xs font-bold shrink-0">
-                                  {getInitials(member.firstName, member.lastName)}
-                                </div>
+                                <UserAvatar
+                                  src={member.profilePhoto}
+                                  name={memberName}
+                                  sizeClass="w-9 h-9"
+                                  fallbackClassName="bg-blue-100 text-blue-700 text-xs font-bold"
+                                />
 
                                 <div className="min-w-0">
                                   <div className="flex items-center gap-2 flex-wrap">

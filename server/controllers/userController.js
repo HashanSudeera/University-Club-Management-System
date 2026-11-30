@@ -86,11 +86,14 @@ export const uploadProfilePhoto = async (req, res) => {
       return res.status(403).json({ message: "Access denied: you can only update your own photo" });
     }
 
-    if (!req.file) {
-      return res.status(400).json({ message: "Please select an image file to upload" });
+    if (!req.file && !req.body?.profilePhoto && !req.body?.photo) {
+      return res.status(400).json({ message: "Please select an image file or provide an image URL" });
     }
 
-    const photoPath = `/uploads/profiles/${req.file.filename}`;
+    const photoPath = req.file
+      ? `/uploads/profiles/${req.file.filename}`
+      : String(req.body.profilePhoto || req.body.photo).trim();
+
     const updatedUser = await User.findByIdAndUpdate(
       targetUserId,
       { $set: { profilePhoto: photoPath } },

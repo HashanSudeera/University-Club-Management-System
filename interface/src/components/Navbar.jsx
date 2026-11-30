@@ -1,11 +1,16 @@
 import logoImg from '/clublink.svg';
 import { useAuth } from "../context/AuthContext";
 import axios from "axios";
-import { useNavigate, Link } from "react-router-dom"; 
+import { useNavigate, Link } from "react-router-dom";
+import UserAvatar from "./UserAvatar";
 
 const Navbar = () => {
-    const { auth, setAuth } = useAuth(); 
-    const navigate = useNavigate(); 
+    const { auth, setAuth } = useAuth();
+    const navigate = useNavigate();
+    const displayName =
+        [auth?.user?.firstName, auth?.user?.lastName].filter(Boolean).join(" ") ||
+        auth?.name ||
+        "Profile";
 
     const handleLogout = async () => {
         try {
@@ -59,14 +64,14 @@ const Navbar = () => {
                     <div className="flex items-center gap-6">
                         <Link to="/userprofile">
                         <div className='flex items-center gap-2'>
-                            {/* Profile Icon */}
-                            <div className="relative w-6.5 h-6.5 overflow-hidden bg-blue-100 rounded-full border-2 border-white/30 flex-shrink-0">
-                                <svg className="absolute w-7.5 h-5 text-blue-600 -left-1 top-1" fill="currentColor" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg">
-                                    <path fillRule="evenodd" d="M10 9a3 3 0 100-6 3 3 0 000 6zm-7 9a7 7 0 1114 0H3z" clipRule="evenodd"></path>
-                                </svg>
-                            </div>
-                            {/* Optional: Display user's name if it exists in your auth context */}
-                            <h1 className="text-white/60 font-bold">{auth?.name || "Profile"}</h1>
+                            <UserAvatar
+                                src={auth?.user?.profilePhoto}
+                                name={displayName}
+                                sizeClass="w-7 h-7"
+                                className="border-2 border-white/30"
+                                fallbackClassName="bg-blue-100 text-blue-700 text-[10px] font-bold"
+                            />
+                            <h1 className="text-white/60 font-bold">{displayName}</h1>
                         </div>
                         </Link>
                         
