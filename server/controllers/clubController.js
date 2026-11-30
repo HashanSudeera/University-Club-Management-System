@@ -18,6 +18,39 @@ import {
 } from "../rbac/ability.js";
 import mongoose from "mongoose";
 
+/** GET: http://localhost:4000/api/clubs/my-clubs
+ * Get clubs joined or managed by the logged-in user
+ */
+export const getMyJoinedClubs = async (req, res) => {
+  try {
+    const userId = req.user.id;
+    const user = await User.findById(userId).populate("clubs");
+    const userClubs = user?.clubs || [];
+
+    const memberships = await Membership.find({ user_id: userId }).populate("club_id");
+    const memberClubs = memberships.map((m) => m.club_id).filter(Boolean);
+
+    const adminClubs = await Club.find({
+      $or: [
+        { createdBy: userId },
+        ...(user?.user_id ? [{ clubadmin_id: user.user_id }] : []),
+      ],
+    });
+
+    const clubMap = new Map();
+    [...userClubs, ...memberClubs, ...adminClubs].forEach((club) => {
+      if (club && club._id) {
+        clubMap.set(club._id.toString(), club);
+      }
+    });
+
+    return res.status(200).json({ success: true, data: Array.from(clubMap.values()) });
+  } catch (error) {
+    console.error("Error fetching joined clubs:", error);
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
 // Resolve club by MongoDB _id or custom club_id (e.g., "CLB-0001")
 const findClubByIdentifier = async (identifier) => {
   if (!identifier) return null;

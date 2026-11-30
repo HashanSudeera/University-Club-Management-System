@@ -54,11 +54,17 @@ const ClubAdminDashboard = () => {
   // 1. Fetch created club data
   useEffect(() => {
     const fetchCreatedClub = async () => {
-      if (!auth?.user?.user_id) return;
+      if (!auth?.user?.user_id) {
+        setIsLoading(false);
+        return;
+      }
 
       try {
-        const adminId = auth.user.user_id; 
-        const response = await fetch(`http://localhost:4000/api/clubadmin/${adminId}`);
+        const adminId = auth.user.user_id;
+        const token = auth?.accessToken || localStorage.getItem('token');
+        const response = await fetch(`http://localhost:4000/api/clubadmin/${adminId}`, {
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+        });
         const result = await response.json();
 
         if (response.ok && result.success) {
@@ -72,7 +78,7 @@ const ClubAdminDashboard = () => {
     };
 
     fetchCreatedClub();
-  }, [auth?.user?.user_id]);
+  }, [auth?.user?.user_id, auth?.accessToken]);
 
     // Fetch clubs and events filtered specifically to admin's clubs
   useEffect(() => {
@@ -152,7 +158,7 @@ const ClubAdminDashboard = () => {
     return { month, date, time };
   };
 
-  const handleDateSelection = (dateStr) => {
+  const handleDateSelection = () => {
     navigate('/eventcalendar');
   };
 
@@ -220,12 +226,6 @@ const ClubAdminDashboard = () => {
                             <h3 className="text-lg md:text-xl font-bold leading-tight">
                               {adminClub.club_name}
                             </h3>
-                            <ClubTierBadge
-                              clubTier={adminClub.clubTier}
-                              score={adminClub.gamificationScore}
-                              showScore={true}
-                              size="sm"
-                            />
                           </div>
                           <p className="text-gray-300 text-xs md:text-sm mt-0.5 line-clamp-2">
                             {adminClub.description || 'No description provided.'}

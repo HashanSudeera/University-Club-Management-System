@@ -1,54 +1,160 @@
-import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useState, useEffect } from 'react';
+import { useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import axios from 'axios';
 import toast from 'react-hot-toast';
-import { 
-  Camera, 
+import { useAbility } from '@casl/react';
+import {
+  Image as ImageIcon,
   ChevronDown,
   Plus,
-  Trash2
+  Trash2,
+  Building2,
+  Pencil,
 } from 'lucide-react';
 
 import TopNavbar from '../components/Dashboard/TopNavbar.jsx';
 import SideNavbar from '../components/Dashboard/SideNavbar.jsx';
+import ImageUploadModal from '../components/ImageUploadModal.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
+import { toClubSubject } from '../rbac/ability.js';
+
+const API_BASE_URL = 'http://localhost:4000';
+
+const getPosterPreviewUrl = (path) => {
+  if (!path) return '';
+  if (
+    path.startsWith('http://') ||
+    path.startsWith('https://') ||
+    path.startsWith('data:')
+  ) {
+    return path;
+  }
+  return `${API_BASE_URL}${path.startsWith('/') ? path : `/${path}`}`;
+};
+
+const getPosterPosition = (path) => {
+  const match = String(path || '').match(/#pos=(\d+(?:\.\d+)?),(\d+(?:\.\d+)?)$/);
+  return match ? `${match[1]}% ${match[2]}%` : '50% 50%';
+};
 
 const CreateEvent = () => {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const location = useLocation();
   const { auth } = useAuth();
+  const ability = useAbility();
+
+  const token = auth?.accessToken || localStorage.getItem('token');
+  const queryClubId = searchParams.get('clubId') || location.state?.club?.club_id || '';
+  const isUniAdmin = ability.can('assign', 'ClubAdminAssignment');
+
+  const [eligibleClubs, setEligibleClubs] = useState([]);
+  const [loadingClubs, setLoadingClubs] = useState(true);
+  const [showBannerModal, setShowBannerModal] = useState(false);
 
   const [formData, setFormData] = useState({
     eventName: '',
     dateTime: '',
     location: '',
     capacity: 50,
-    category: 'tech',
     type: 'register',
-    club_id: 'CLB-0001',
+    club_id: queryClubId,
     description: '',
-    poster: null,
+    poster_path: '',
   });
 
   // Dynamic Custom Questions (Addons)
   const [customFields, setCustomFields] = useState([]);
   const [submitting, setSubmitting] = useState(false);
 
+  // Automatically fetch and resolve the user's organizing club(s) via CASL
+  useEffect(() => {
+    let ignore = false;
+
+    const loadEligibleClubs = async () => {
+      try {
+        setLoadingClubs(true);
+        const requests = [];
+
+        if (token) {
+          requests.push(
+            axios
+              .get(`${API_BASE_URL}/api/clubs/my-clubs`, {
+                headers: { Authorization: `Bearer ${token}` },
+                withCredentials: true,
+              })
+              .catch(() => null)
+          );
+        } else {
+          requests.push(Promise.resolve(null));
+        }
+
+        if (isUniAdmin) {
+          requests.push(
+            axios
+              .get(`${API_BASE_URL}/api/clubs`, { params: { status: 'approved', limit: 50 } })
+              .catch(() => null)
+          );
+        }
+
+        const [myClubsRes, allClubsRes] = await Promise.all(requests);
+        if (ignore) return;
+
+        const pool = [
+          ...(location.state?.club ? [location.state.club] : []),
+          ...(myClubsRes?.data?.data || []),
+          ...(allClubsRes?.data?.data || []),
+        ];
+
+        const uniqueById = new Map();
+        pool.forEach((club) => {
+          if (club && club.club_id && !uniqueById.has(club.club_id)) {
+            uniqueById.set(club.club_id, club);
+          }
+        });
+
+        const allowed = Array.from(uniqueById.values()).filter((club) =>
+          ability.can('createEvent', toClubSubject(club))
+        );
+
+        setEligibleClubs(allowed);
+
+        if (allowed.length > 0) {
+          const matchedFromRoute = allowed.find(
+            (c) => c.club_id === queryClubId || String(c._id) === String(queryClubId)
+          );
+          const resolvedClubId = matchedFromRoute
+            ? matchedFromRoute.club_id
+            : allowed[0].club_id;
+
+          setFormData((prev) => ({
+            ...prev,
+            club_id: resolvedClubId,
+          }));
+        }
+      } finally {
+        if (!ignore) {
+          setLoadingClubs(false);
+        }
+      }
+    };
+
+    loadEligibleClubs();
+    return () => {
+      ignore = true;
+    };
+  }, [ability, isUniAdmin, location.state, queryClubId, token]);
+
   const handleChange = (e) => {
     const { name, value } = e.target;
     setFormData((prev) => ({ ...prev, [name]: value }));
-  };
-
-  const handleFileChange = (e) => {
-    if (e.target.files && e.target.files[0]) {
-      setFormData((prev) => ({ ...prev, poster: e.target.files[0] }));
-    }
   };
 
   // Add new question
   const addCustomField = () => {
     setCustomFields([
       ...customFields,
-      { label: '', fieldType: 'text', options: '', required: false }
+      { label: '', fieldType: 'text', options: '', required: false },
     ]);
   };
 
@@ -67,66 +173,67 @@ const CreateEvent = () => {
   // Submit form to backend
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (!formData.club_id?.trim()) {
+      toast.error('Organizing Club ID is required.');
+      return;
+    }
+
     setSubmitting(true);
 
     try {
-      const data = new FormData();
-      data.append('title', formData.eventName);
-      data.append('date', formData.dateTime);
-      data.append('location', formData.location);
-      data.append('capacity', formData.capacity);
-      data.append('club_id', formData.club_id);
-      data.append('type', formData.type);
-      data.append('status', 'Ongoing');
-
-      if (formData.poster) {
-        data.append('poster', formData.poster);
-      }
-
-      // Format custom fields options (comma-separated string to array)
       const formattedFields = customFields.map((f) => ({
         label: f.label,
         fieldType: f.fieldType,
         required: f.required,
-        options: f.options ? f.options.split(',').map((s) => s.trim()) : []
+        options: f.options ? f.options.split(',').map((s) => s.trim()).filter(Boolean) : [],
       }));
 
-      data.append('custom_fields', JSON.stringify(formattedFields));
+      const payload = {
+        title: formData.eventName.trim(),
+        date: formData.dateTime,
+        location: formData.location.trim(),
+        capacity: Number(formData.capacity) || 50,
+        club_id: formData.club_id.trim(),
+        type: formData.type,
+        status: 'Ongoing',
+        description: formData.description,
+        ...(formData.poster_path && { poster_path: formData.poster_path }),
+        custom_fields: formattedFields,
+      };
 
-      const res = await axios.post("http://localhost:4000/api/events/create", data, {
+      const res = await axios.post(`${API_BASE_URL}/api/events/create`, payload, {
         headers: {
-          Authorization: `Bearer ${auth?.accessToken}`,
-          "Content-Type": "multipart/form-data"
+          Authorization: `Bearer ${token}`,
         },
         withCredentials: true,
       });
 
       if (res.data.success) {
-        toast.success("🎉 Event created successfully!");
-        navigate("/events");
+        toast.success('Event created successfully!');
+        navigate('/events');
       }
     } catch (err) {
       console.error(err);
-      toast.error(err.response?.data?.message || "Failed to create event. Ensure you are Club Admin.");
+      toast.error(
+        err.response?.data?.message ||
+          'Failed to create event. Ensure you have permission for this club.'
+      );
     } finally {
       setSubmitting(false);
     }
   };
 
+  const selectedClub = eligibleClubs.find((c) => c.club_id === formData.club_id) || null;
+
   return (
     <div className="min-h-screen bg-[#EFEFEF] font-sans flex flex-col text-slate-800">
-      {/* Top Bar */}
       <TopNavbar />
 
-      {/* Main Content Area */}
       <div className="flex flex-1">
-        {/* Sidebar */}
         <SideNavbar />
 
-        {/* Event Form Card */}
         <main className="flex-1 p-6 md:p-8 overflow-y-auto">
           <div className="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden grid grid-cols-1 lg:grid-cols-12 min-h-[680px]">
-            
             <div className="lg:col-span-7 p-6 md:p-8 flex flex-col justify-between">
               <div>
                 <h2 className="text-2xl font-bold text-[#001220] pb-4 mb-6 border-b border-gray-200">
@@ -134,7 +241,7 @@ const CreateEvent = () => {
                 </h2>
 
                 <form onSubmit={handleSubmit} className="space-y-5">
-                                   {/* Event Name & Organizing Club ID */}
+                  {/* Event Name & Automatic Organizing Club ID */}
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                     <div className="sm:col-span-2">
                       <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1.5">
@@ -150,21 +257,64 @@ const CreateEvent = () => {
                         className="w-full bg-[#E5E7EB] border-b-2 border-gray-600 px-4 py-3 rounded-t-md text-sm focus:outline-none focus:bg-gray-200 transition-colors"
                       />
                     </div>
+
                     <div>
                       <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1.5">
-                        Organizing Club ID *
+                        Organizing Club *
                       </label>
-                      <input
-                        type="text"
-                        name="club_id"
-                        required
-                        value={formData.club_id}
-                        onChange={handleChange}
-                        placeholder="CLB-0001"
-                        className="w-full bg-[#E5E7EB] border-b-2 border-gray-600 px-4 py-3 rounded-t-md text-sm text-gray-800 font-mono font-bold focus:outline-none focus:bg-gray-200 transition-colors"
-                      />
+                      {loadingClubs ? (
+                        <div className="w-full bg-[#E5E7EB] border-b-2 border-gray-400 px-3 py-3 rounded-t-md text-xs text-gray-500 font-semibold animate-pulse">
+                          Detecting club...
+                        </div>
+                      ) : eligibleClubs.length > 1 ? (
+                        <div className="relative">
+                          <select
+                            name="club_id"
+                            required
+                            value={formData.club_id}
+                            onChange={handleChange}
+                            className="w-full bg-[#E5E7EB] border-b-2 border-gray-600 px-3 py-3 pr-8 rounded-t-md text-xs font-bold text-gray-800 appearance-none focus:outline-none focus:bg-gray-200 transition-colors cursor-pointer"
+                          >
+                            {eligibleClubs.map((club) => (
+                              <option key={club._id || club.club_id} value={club.club_id}>
+                                {club.club_name} ({club.club_id})
+                              </option>
+                            ))}
+                          </select>
+                          <ChevronDown
+                            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-600 pointer-events-none"
+                            size={16}
+                          />
+                        </div>
+                      ) : selectedClub ? (
+                        <div
+                          className="w-full bg-blue-50 border-b-2 border-[#001220] px-3 py-2.5 rounded-t-md flex items-center gap-2"
+                          title={`${selectedClub.club_name} (${selectedClub.club_id})`}
+                        >
+                          <Building2 size={15} className="text-[#001220] shrink-0" />
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold text-[#001220] truncate leading-tight">
+                              {selectedClub.club_name}
+                            </p>
+                            <p className="text-[10px] font-mono font-bold text-blue-700 leading-tight">
+                              {selectedClub.club_id}
+                            </p>
+                          </div>
+                        </div>
+                      ) : (
+                        <input
+                          type="text"
+                          name="club_id"
+                          required
+                          value={formData.club_id}
+                          onChange={handleChange}
+                          placeholder="CLB-0001"
+                          className="w-full bg-[#E5E7EB] border-b-2 border-gray-600 px-4 py-3 rounded-t-md text-sm text-gray-800 font-mono font-bold focus:outline-none focus:bg-gray-200 transition-colors"
+                        />
+                      )}
                     </div>
                   </div>
+
                   {/* Date & Location */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
@@ -225,7 +375,10 @@ const CreateEvent = () => {
                           <option value="register">Registration Required (Issue Pass)</option>
                           <option value="open">Open for All (Walk-in)</option>
                         </select>
-                        <ChevronDown className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-600 pointer-events-none" size={18} />
+                        <ChevronDown
+                          className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-600 pointer-events-none"
+                          size={18}
+                        />
                       </div>
                     </div>
                   </div>
@@ -245,35 +398,46 @@ const CreateEvent = () => {
                     />
                   </div>
 
-                  {/* ========================================================
-                      GOOGLE FORM-STYLE REGISTRATION BUILDER (ADDONS)
-                  ======================================================== */}
+                  {/* Registration Questions (Addons) */}
                   <div className="bg-gray-50 border border-gray-200 rounded-xl p-4 md:p-5 space-y-4">
                     <div className="flex items-center justify-between border-b border-gray-200 pb-2">
                       <div>
-                        <h3 className="text-sm font-bold text-[#001220]">Registration Questions (Addons)</h3>
-                        <p className="text-[11px] text-gray-500">Standard: Name, Email, Address, Year are collected automatically.</p>
+                        <h3 className="text-sm font-bold text-[#001220]">
+                          Registration Questions (Addons)
+                        </h3>
+                        <p className="text-[11px] text-gray-500">
+                          Standard: Name, Email, Address, Year are collected automatically.
+                        </p>
                       </div>
                       <button
                         type="button"
                         onClick={addCustomField}
-                        className="inline-flex items-center gap-1.5 bg-[#001220] text-white px-3 py-1.5 rounded-lg text-xs font-semibold hover:bg-slate-800 transition-colors shadow-sm"
+                        className="inline-flex items-center gap-1.5 bg-[#001220] text-white px-3 py-1.5 rounded-lg text-xs font-semibold hover:bg-slate-800 transition-colors shadow-sm cursor-pointer"
                       >
                         <Plus size={14} /> Add Question
                       </button>
                     </div>
 
-                    {/* Standard Questions Preview */}
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] font-medium text-gray-500">
-                      <span className="bg-white border px-2.5 py-1 rounded text-center">✓ Full Name</span>
-                      <span className="bg-white border px-2.5 py-1 rounded text-center">✓ Email</span>
-                      <span className="bg-white border px-2.5 py-1 rounded text-center">✓ Address</span>
-                      <span className="bg-white border px-2.5 py-1 rounded text-center">✓ Academic Year</span>
+                      <span className="bg-white border px-2.5 py-1 rounded text-center">
+                        ✓ Full Name
+                      </span>
+                      <span className="bg-white border px-2.5 py-1 rounded text-center">
+                        ✓ Email
+                      </span>
+                      <span className="bg-white border px-2.5 py-1 rounded text-center">
+                        ✓ Address
+                      </span>
+                      <span className="bg-white border px-2.5 py-1 rounded text-center">
+                        ✓ Academic Year
+                      </span>
                     </div>
 
-                    {/* Custom Admin Questions */}
                     {customFields.map((field, idx) => (
-                      <div key={idx} className="bg-white border border-gray-200 p-3.5 rounded-lg space-y-2 shadow-sm">
+                      <div
+                        key={idx}
+                        className="bg-white border border-gray-200 p-3.5 rounded-lg space-y-2 shadow-sm"
+                      >
                         <div className="flex items-center gap-2">
                           <input
                             type="text"
@@ -294,7 +458,7 @@ const CreateEvent = () => {
                           <button
                             type="button"
                             onClick={() => removeCustomField(idx)}
-                            className="text-red-500 hover:text-red-700 p-1"
+                            className="text-red-500 hover:text-red-700 p-1 cursor-pointer"
                           >
                             <Trash2 size={16} />
                           </button>
@@ -314,31 +478,56 @@ const CreateEvent = () => {
                     ))}
                   </div>
 
-                  {/* Poster Upload Box */}
+                  {/* Event Poster Picker (Full Resolution Preview via ImageUploadModal) */}
                   <div>
-                    <div className="border-2 border-dashed border-gray-400 rounded-xl p-5 text-center bg-gray-50/50 flex flex-col items-center justify-center space-y-2">
-                      <div className="w-10 h-10 bg-gray-200 rounded-full flex items-center justify-center text-gray-600">
-                        <Camera size={20} />
-                      </div>
-                      <div className="text-xs font-bold text-gray-700">Upload Event Poster</div>
-                      <p className="text-[10px] text-gray-400">
-                        JPG, PNG or WEBP formats.
-                      </p>
-                      <label className="mt-1 inline-block bg-white border border-gray-300 rounded-md px-3 py-1 text-[11px] font-semibold text-gray-700 shadow-sm cursor-pointer hover:bg-gray-50">
-                        Browse File
-                        <input
-                          type="file"
-                          accept="image/*"
-                          onChange={handleFileChange}
-                          className="hidden"
+                    <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1.5">
+                      Event Poster
+                    </label>
+
+                    {formData.poster_path ? (
+                      <div className="relative rounded-xl overflow-hidden border border-gray-200 bg-[#0b1b32]/5 flex items-center justify-center p-3 group">
+                        <img
+                          src={getPosterPreviewUrl(formData.poster_path)}
+                          alt="Event Poster Preview"
+                          style={{ objectPosition: getPosterPosition(formData.poster_path) }}
+                          className="max-h-[420px] w-auto max-w-full object-contain rounded-lg shadow-xs"
                         />
-                      </label>
-                      {formData.poster && (
-                        <p className="text-xs text-emerald-600 font-medium mt-1">
-                          Selected: {formData.poster.name}
+                        <div className="absolute inset-0 bg-black/35 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2.5">
+                          <button
+                            type="button"
+                            onClick={() => setShowBannerModal(true)}
+                            className="inline-flex items-center gap-1.5 bg-white text-[#001220] px-3.5 py-2 rounded-lg text-xs font-bold shadow cursor-pointer hover:bg-gray-100"
+                          >
+                            <Pencil size={13} />
+                            Change Poster
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setFormData((prev) => ({ ...prev, poster_path: '' }))}
+                            className="inline-flex items-center gap-1.5 bg-red-600 text-white px-3.5 py-2 rounded-lg text-xs font-bold shadow cursor-pointer hover:bg-red-700"
+                          >
+                            <Trash2 size={13} />
+                            Remove
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setShowBannerModal(true)}
+                        className="w-full border-2 border-dashed border-gray-400 hover:border-[#001220] rounded-xl p-6 text-center bg-gray-50/70 hover:bg-blue-50/40 flex flex-col items-center justify-center space-y-2 transition-colors cursor-pointer"
+                      >
+                        <div className="w-11 h-11 bg-gray-200 rounded-full flex items-center justify-center text-[#001220]">
+                          <ImageIcon size={20} />
+                        </div>
+                        <div className="text-xs font-bold text-[#001220]">
+                          Upload or Link Event Poster
+                        </div>
+                        <p className="text-[11px] text-gray-500">
+                          Full poster dimensions preserved — drag &amp; drop an image or paste a URL
                         </p>
-                      )}
-                    </div>
+                      </button>
+                    )}
                   </div>
 
                   {/* Submit Button */}
@@ -346,9 +535,9 @@ const CreateEvent = () => {
                     <button
                       type="submit"
                       disabled={submitting}
-                      className="w-full bg-[#001220] text-white py-3 rounded-lg font-semibold text-sm hover:bg-slate-800 transition-colors shadow-md disabled:opacity-50"
+                      className="w-full bg-[#001220] text-white py-3 rounded-lg font-semibold text-sm hover:bg-slate-800 transition-colors shadow-md disabled:opacity-50 cursor-pointer"
                     >
-                      {submitting ? "Publishing Event..." : "Publish Event"}
+                      {submitting ? 'Publishing Event...' : 'Publish Event'}
                     </button>
                   </div>
                 </form>
@@ -371,10 +560,20 @@ const CreateEvent = () => {
                 </h2>
               </div>
             </div>
-
           </div>
         </main>
       </div>
+
+      <ImageUploadModal
+        isOpen={showBannerModal}
+        onClose={() => setShowBannerModal(false)}
+        title="Upload Event Poster"
+        previewVariant="poster"
+        initialImage={formData.poster_path}
+        onSelectImage={(imageValue) =>
+          setFormData((prev) => ({ ...prev, poster_path: imageValue }))
+        }
+      />
     </div>
   );
 };

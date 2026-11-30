@@ -1,7 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import axios from 'axios';
+import { useAbility } from '@casl/react';
+import { toEventSubject } from '../rbac/ability.js';
 import { 
   Calendar, 
   MapPin, 
@@ -32,10 +34,25 @@ import TopNavbar from '../components/Dashboard/TopNavbar.jsx';
 import SideNavbar from '../components/Dashboard/SideNavbar.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 
+const API_BASE_URL = 'http://localhost:4000';
+
+const getPosterUrl = (path) => {
+  if (!path) return '';
+  if (
+    path.startsWith('http://') ||
+    path.startsWith('https://') ||
+    path.startsWith('data:')
+  ) {
+    return path;
+  }
+  return `${API_BASE_URL}${path.startsWith('/') ? path : `/${path}`}`;
+};
+
 const EventDetail = () => {
   const { id } = useParams();
   const navigate = useNavigate();
   const { auth } = useAuth();
+  const ability = useAbility();
 
   const [event, setEvent] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -73,9 +90,15 @@ const EventDetail = () => {
   const [posterPreview, setPosterPreview] = useState(null);
   const [deleting, setDeleting] = useState(false);
 
-  // Check if current logged-in user is the creator Club Admin
-  const isCreatorAdmin = auth?.role === 'Club Admin' && 
-    (!event?.createdBy || event?.createdBy === auth?.user?._id || event?.createdBy?._id === auth?.user?._id);
+  // Evaluate CASL permissions for this Event subject
+  const eventSubject = useMemo(() => toEventSubject(event), [event]);
+  const canUpdateEvent = event ? ability.can('update', eventSubject) : false;
+  const canManageParticipants = event
+    ? ability.can('manageParticipants', eventSubject)
+    : false;
+  const canDeleteEvent = event ? ability.can('delete', eventSubject) : false;
+  const hasManagerControls = canUpdateEvent || canManageParticipants || canDeleteEvent;
+  const canRegisterForEvent = ability.can('register', 'Event');
 
   // Fetch event details
   useEffect(() => {
@@ -86,7 +109,7 @@ const EventDetail = () => {
         });
         setEvent(res.data.data);
         setEditingCustomFields(res.data.data.custom_fields || []);
-      } catch (err) {
+      } catch {
         setError("Failed to load event details");
       } finally {
         setLoading(false);
@@ -95,8 +118,8 @@ const EventDetail = () => {
     fetchEvent();
   }, [id]);
 
-  // Pre-fill user profile info when modal opens
-  useEffect(() => {
+  // Open registration modal pre-populated with current user details
+  const handleOpenRegisterModal = () => {
     if (auth?.user) {
       setFormAddons((prev) => ({
         ...prev,
@@ -106,7 +129,8 @@ const EventDetail = () => {
         academicYear: auth.user.academicYear || '1st Year',
       }));
     }
-  }, [auth]);
+    setShowFormModal(true);
+  };
 
     // Direct File Download to Disk
   const handleDownloadTicket = (imageUrl, filename) => {
@@ -183,7 +207,7 @@ const EventDetail = () => {
       type: event.type || 'register',
       poster: null,
     });
-    setPosterPreview(event.poster_path ? `http://localhost:4000${event.poster_path}` : null);
+    setPosterPreview(event.poster_path ? getPosterUrl(event.poster_path) : null);
     setShowEditModal(true);
   };
 
@@ -318,20 +342,28 @@ const EventDetail = () => {
             {event && (
               <div className="bg-white rounded-2xl shadow-sm border border-blue-100 overflow-hidden">
 
-                {/* Banner */}
-                <div className="h-56 bg-[#031428] flex items-center justify-center overflow-hidden relative">
+                {/* Event Poster Showcase (Full Uncropped Image) */}
+                <div className="bg-[#031428] flex items-center justify-center overflow-hidden relative min-h-56">
                   {event.poster_path ? (
-                    <img
-                      src={`http://localhost:4000${event.poster_path}`}
-                      alt={event.title}
-                      onError={(e) => { e.target.style.display = 'none'; }}
-                      className="w-full h-full object-cover"
-                    />
+                    <>
+                      <img
+                        src={getPosterUrl(event.poster_path)}
+                        alt=""
+                        aria-hidden="true"
+                        className="absolute inset-0 w-full h-full object-cover blur-2xl opacity-35 scale-110 pointer-events-none"
+                      />
+                      <img
+                        src={getPosterUrl(event.poster_path)}
+                        alt={event.title}
+                        onError={(e) => { e.target.style.display = 'none'; }}
+                        className="relative z-10 w-full h-auto max-h-[600px] object-contain mx-auto"
+                      />
+                    </>
                   ) : (
                     <span className="text-amber-200 text-6xl font-black opacity-20">EVT</span>
                   )}
 
-                  <div className="absolute top-4 right-4 flex gap-2">
+                  <div className="absolute top-4 right-4 z-20 flex gap-2">
                     <span className="px-3.5 py-1 rounded-full text-xs font-bold bg-[#031428]/85 text-emerald-300 backdrop-blur-md border border-emerald-400/30">
                       {event.type === 'register' ? 'Registration Open' : 'Open for All'}
                     </span>
@@ -381,9 +413,9 @@ const EventDetail = () => {
                   </div>
 
                   {/* ========================================================
-                      CREATOR CLUB ADMIN ACTIONS (EXCLUSIVE TO THIS ADMIN)
+                      ORGANIZER / ADMIN CONTROLS (CASL RBAC)
                   ======================================================== */}
-                  {isCreatorAdmin && (
+                  {hasManagerControls && (
                     <div className="pt-3 pb-2 border-t border-gray-100 flex flex-wrap items-center justify-between gap-3 bg-blue-50/40 p-4 rounded-xl border">
                       <div className="text-xs font-bold text-blue-950 flex items-center gap-1.5">
                         <Sparkles size={14} className="text-amber-500" />
@@ -391,65 +423,69 @@ const EventDetail = () => {
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2.5">
-                        {/* 1. Edit Event Details Button */}
-                        <button
-                          onClick={handleOpenEditModal}
-                          className="inline-flex items-center gap-1.5 bg-white text-blue-950 border border-blue-200 px-3.5 py-2 rounded-lg text-xs font-bold hover:bg-blue-50 transition-all shadow-xs cursor-pointer"
-                        >
-                          <Edit3 size={14} className="text-blue-600" />
-                          Edit Event Details
-                        </button>
+                        {canUpdateEvent && (
+                          <>
+                            <button
+                              onClick={handleOpenEditModal}
+                              className="inline-flex items-center gap-1.5 bg-white text-blue-950 border border-blue-200 px-3.5 py-2 rounded-lg text-xs font-bold hover:bg-blue-50 transition-all shadow-xs cursor-pointer"
+                            >
+                              <Edit3 size={14} className="text-blue-600" />
+                              Edit Event Details
+                            </button>
 
-                        {/* 2. Customize Questions Button */}
-                        <button
-                          onClick={() => setShowAdminBuilderModal(true)}
-                          className="inline-flex items-center gap-1.5 bg-white text-gray-700 border border-gray-200 px-3.5 py-2 rounded-lg text-xs font-bold hover:bg-gray-50 transition-all shadow-xs cursor-pointer"
-                        >
-                          <Settings size={14} className="text-blue-600" />
-                          Customize Form Questions ({event.custom_fields?.length || 0})
-                        </button>
+                            <button
+                              onClick={() => setShowAdminBuilderModal(true)}
+                              className="inline-flex items-center gap-1.5 bg-white text-gray-700 border border-gray-200 px-3.5 py-2 rounded-lg text-xs font-bold hover:bg-gray-50 transition-all shadow-xs cursor-pointer"
+                            >
+                              <Settings size={14} className="text-blue-600" />
+                              Customize Form Questions ({event.custom_fields?.length || 0})
+                            </button>
+                          </>
+                        )}
 
-                        {/* 3. View Participants Button (Single Clean Copy) */}
-                        <button
-                          onClick={() => navigate(`/events/${id}/participants`)}
-                          className="inline-flex items-center gap-1.5 bg-[#031428] text-white px-3.5 py-2 rounded-lg text-xs font-bold hover:bg-blue-900 transition-all shadow-xs cursor-pointer"
-                        >
-                          <Users size={14} className="text-amber-300" />
-                          View Attendee Roster ({event.participants?.length || 0})
-                        </button>
+                        {canManageParticipants && (
+                          <button
+                            onClick={() => navigate(`/events/${id}/participants`)}
+                            className="inline-flex items-center gap-1.5 bg-[#031428] text-white px-3.5 py-2 rounded-lg text-xs font-bold hover:bg-blue-900 transition-all shadow-xs cursor-pointer"
+                          >
+                            <Users size={14} className="text-amber-300" />
+                            View Attendee Roster ({event.participants?.length || 0})
+                          </button>
+                        )}
 
-                        {/* 4. Executive Danger Action: Delete Event */}
-                        <button
-                          type="button"
-                          onClick={handleDeleteEvent}
-                          disabled={deleting}
-                          className="group inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-bold bg-white text-rose-700 border border-rose-200/90 hover:bg-rose-600 hover:text-white hover:border-rose-600 hover:shadow-sm active:scale-95 transition-all duration-200 cursor-pointer disabled:opacity-50 disabled:pointer-events-none"
-                          title="Permanently remove this event"
-                        >
-                          {deleting ? (
-                            <>
-                              <span className="w-3.5 h-3.5 border-2 border-rose-600 border-t-transparent rounded-full animate-spin group-hover:border-white group-hover:border-t-transparent" />
-                              <span>Deleting...</span>
-                            </>
-                          ) : (
-                            <>
-                              <Trash2 
-                                size={14} 
-                                className="text-rose-500 group-hover:text-white group-hover:rotate-12 transition-transform duration-200 shrink-0" 
-                              />
-                              <span>Delete Event</span>
-                            </>
-                          )}
-                        </button>
+                        {canDeleteEvent && (
+                          <button
+                            type="button"
+                            onClick={handleDeleteEvent}
+                            disabled={deleting}
+                            className="group inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-bold bg-white text-rose-700 border border-rose-200/90 hover:bg-rose-600 hover:text-white hover:border-rose-600 hover:shadow-sm active:scale-95 transition-all duration-200 cursor-pointer disabled:opacity-50 disabled:pointer-events-none"
+                            title="Permanently remove this event"
+                          >
+                            {deleting ? (
+                              <>
+                                <span className="w-3.5 h-3.5 border-2 border-rose-600 border-t-transparent rounded-full animate-spin group-hover:border-white group-hover:border-t-transparent" />
+                                <span>Deleting...</span>
+                              </>
+                            ) : (
+                              <>
+                                <Trash2 
+                                  size={14} 
+                                  className="text-rose-500 group-hover:text-white group-hover:rotate-12 transition-transform duration-200 shrink-0" 
+                                />
+                                <span>Delete Event</span>
+                              </>
+                            )}
+                          </button>
+                        )}
                       </div>
                     </div>
                   )}
 
                   {/* Register Button: Opens Registration Form */}
-                  {(auth?.role === 'Club Member' || auth?.role === 'Club Admin') && event.type === 'register' && !registered && (
+                  {canRegisterForEvent && event.type === 'register' && !registered && (
                     <div className="pt-2">
                       <button
-                        onClick={() => setShowFormModal(true)}
+                        onClick={handleOpenRegisterModal}
                         className="w-full bg-[#031428] text-white py-3.5 rounded-xl font-bold text-sm hover:bg-blue-900 transition-all shadow-md hover:shadow-lg flex items-center justify-center gap-2 cursor-pointer"
                       >
                         <ClipboardCheck size={18} />

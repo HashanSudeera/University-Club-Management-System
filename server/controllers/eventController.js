@@ -4,7 +4,7 @@ import getNextSequence from "../utils/generateId.js";
 import Club from "../models/ClubPage.js";
 import { awardXP } from "../utils/gamification.js";
 import { recalculateClubGamification } from "../utils/clubGamification.js";
-import { defineAbilityFor, toClubSubject } from "../rbac/ability.js";
+import { defineAbilityFor, toClubSubject, toEventSubject } from "../rbac/ability.js";
 import {
   findEventByIdentifier,
   performEventRegistration,
@@ -15,31 +15,40 @@ import {
 // ==========================================
 export const createEvent = async (req, res) => {
   try {
-    const { 
-      club_id, 
-      date, 
-      location, 
-      title, 
-      capacity, 
-      status, 
-      type, 
-      custom_fields 
+    const {
+      club_id,
+      date,
+      location,
+      title,
+      capacity,
+      status,
+      type,
+      custom_fields,
     } = req.body;
 
-    // Parse custom_fields if sent as JSON string from FormData
-    let parsedFields = [];
-    if (custom_fields) {
-      parsedFields = typeof custom_fields === 'string' 
-        ? JSON.parse(custom_fields) 
-        : custom_fields;
+    const ability = req.ability || defineAbilityFor(req.user);
+
+    let targetClub = null;
+    if (club_id) {
+      targetClub = await Club.findOne({ club_id });
+      if (targetClub && !ability.can("createEvent", toClubSubject(targetClub))) {
+        return res.status(403).json({
+          success: false,
+          message: "Access denied: you can only create events for a club you manage",
+        });
+      }
     }
 
-    // Handle poster file upload or fallback to body path
-    const poster_path = req.file 
-      ? `/uploads/events/${req.file.filename}` 
+    let parsedFields = [];
+    if (custom_fields) {
+      parsedFields =
+        typeof custom_fields === "string" ? JSON.parse(custom_fields) : custom_fields;
+    }
+
+    const poster_path = req.file
+      ? `/uploads/events/${req.file.filename}`
       : req.body.poster_path;
 
-    // Auto-generate sequential event ID (EVT-0001, EVT-0002, etc.)
     const event_id = await getNextSequence("event_id", "EVT");
 
     const newEvent = new Event({
@@ -57,6 +66,18 @@ export const createEvent = async (req, res) => {
     });
 
     const savedEvent = await newEvent.save();
+
+    if (savedEvent.club_id) {
+      const club = await Club.findOneAndUpdate(
+        { club_id: savedEvent.club_id },
+        { $addToSet: { event: savedEvent._id } },
+        { new: true }
+      );
+      if (club) {
+        await recalculateClubGamification(club._id);
+      }
+    }
+
     return res.status(201).json({ success: true, data: savedEvent });
   } catch (error) {
     return res.status(500).json({ success: false, message: error.message });
@@ -68,7 +89,9 @@ export const createEvent = async (req, res) => {
 // ==========================================
 export const getAllEvents = async (req, res) => {
   try {
-    const events = await Event.find().populate("participants");
+    const events = await Event.find()
+      .populate("participants", "user_id firstName lastName email")
+      .sort({ createdAt: -1, _id: -1 });
     return res.status(200).json({ success: true, data: events });
   } catch (error) {
     return res.status(500).json({ success: false, message: error.message });
@@ -84,6 +107,7 @@ export const getEventById = async (req, res) => {
     if (!event) {
       return res.status(404).json({ success: false, message: "Event not found" });
     }
+    await event.populate("participants", "user_id firstName lastName email");
     return res.status(200).json({ success: true, data: event });
   } catch (error) {
     return res.status(500).json({ success: false, message: error.message });
@@ -91,23 +115,23 @@ export const getEventById = async (req, res) => {
 };
 
 // ==========================================
-// 4. UPDATE EVENT (Creator Club Admin Only)
+// 4. UPDATE EVENT (Creator / Club Admin / Uni Admin)
 // ==========================================
 export const updateEvent = async (req, res) => {
   try {
     const { id } = req.params;
     const updates = { ...req.body };
 
-    const existingEvent = await Event.findById(id);
+    const existingEvent = await findEventByIdentifier(id);
     if (!existingEvent) {
       return res.status(404).json({ success: false, message: "Event not found" });
     }
 
-    // 🔒 Security: Only the admin who created this event can customize it
-    if (existingEvent.createdBy && existingEvent.createdBy.toString() !== req.user.id) {
+    const ability = req.ability || defineAbilityFor(req.user);
+    if (!ability.can("update", toEventSubject(existingEvent))) {
       return res.status(403).json({
         success: false,
-        message: "Access denied. Only the Club Admin who created this event can customize it.",
+        message: "Access denied. Only the organizing Club Admin or University Admin can customize this event.",
       });
     }
 
@@ -115,15 +139,14 @@ export const updateEvent = async (req, res) => {
       updates.poster_path = `/uploads/events/${req.file.filename}`;
     }
 
-    if (updates.custom_fields && typeof updates.custom_fields === 'string') {
+    if (updates.custom_fields && typeof updates.custom_fields === "string") {
       updates.custom_fields = JSON.parse(updates.custom_fields);
     }
 
-    const updatedEvent = await Event.findByIdAndUpdate(
-      id,
-      updates,
-      { new: true, runValidators: true }
-    );
+    const updatedEvent = await Event.findByIdAndUpdate(existingEvent._id, updates, {
+      new: true,
+      runValidators: true,
+    });
 
     return res.status(200).json({ success: true, data: updatedEvent });
   } catch (error) {
@@ -132,41 +155,103 @@ export const updateEvent = async (req, res) => {
 };
 
 // ==========================================
-// 5. DELETE EVENT (Creator Club Admin Only)
+// 5. DELETE EVENT (Creator / Club Admin / Uni Admin)
 // ==========================================
 export const deleteEvent = async (req, res) => {
   try {
     const { id } = req.params;
 
-    const existingEvent = await Event.findById(id);
+    const existingEvent = await findEventByIdentifier(id);
     if (!existingEvent) {
       return res.status(404).json({ success: false, message: "Event not found" });
     }
 
-    // Security: Only the admin who created this event can delete it
-    if (existingEvent.createdBy && existingEvent.createdBy.toString() !== req.user.id && req.user.role !== "Uni Admin") {
+    const ability = req.ability || defineAbilityFor(req.user);
+    if (!ability.can("delete", toEventSubject(existingEvent))) {
       return res.status(403).json({
         success: false,
-        message: "Access denied. Only the Club Admin who created this event can delete it.",
+        message: "Access denied. Only the organizing Club Admin or University Admin can delete this event.",
       });
     }
 
-    await Event.findByIdAndDelete(id);
+    await Event.findByIdAndDelete(existingEvent._id);
+    await EventRegister.deleteMany({ event_id: existingEvent._id });
 
-    // Clean up all registrations associated with this event
-    await EventRegister.deleteMany({ event_id: id });
+    if (existingEvent.club_id) {
+      const club = await Club.findOneAndUpdate(
+        { club_id: existingEvent.club_id },
+        { $pull: { event: existingEvent._id } },
+        { new: true }
+      );
+      if (club) {
+        await recalculateClubGamification(club._id);
+      }
+    }
 
-    return res.status(200).json({ success: true, message: "Event and associated passes deleted successfully" });
+    return res
+      .status(200)
+      .json({ success: true, message: "Event and associated passes deleted successfully" });
   } catch (error) {
     return res.status(500).json({ success: false, message: error.message });
   }
 };
 
 // ==========================================
-// 6. LEGACY ROUTE EXPORT COMPATIBILITY
+// 6. EVENT GAMIFICATION & REGISTRATION COMPATIBILITY
 // ==========================================
 export const registerForEvent = async (req, res) => {
-  return res.status(301).json({ 
-    message: "Please use /api/eventRegisters/register" 
-  });
+  try {
+    const { eventId } = req.params;
+    const { addons } = req.body || {};
+    const result = await performEventRegistration(eventId, req.user.id, addons);
+    return res.status(result.status).json(result.body);
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
 };
+
+const handleEventXpAction = async (req, res, { action, successMessage }) => {
+  try {
+    const event = await findEventByIdentifier(req.params.eventId);
+    if (!event) {
+      return res.status(404).json({ success: false, message: "Event not found" });
+    }
+
+    const targetUserId = req.body?.userId || req.user.id;
+    const club = event.club_id
+      ? await Club.findOne({ club_id: event.club_id }).select("_id")
+      : null;
+
+    const reward = await awardXP(targetUserId, club?._id, action, event._id);
+
+    return res.status(200).json({
+      success: true,
+      message: reward?.skipped
+        ? reward.reason
+        : reward?.alreadyAwarded
+        ? `XP already awarded for ${action}`
+        : successMessage,
+      reward,
+    });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+export const markEventAttendance = (req, res) =>
+  handleEventXpAction(req, res, {
+    action: "EVENT_ATTENDED",
+    successMessage: "Event attendance recorded",
+  });
+
+export const submitEventFeedback = (req, res) =>
+  handleEventXpAction(req, res, {
+    action: "EVENT_FEEDBACK",
+    successMessage: "Event feedback submitted",
+  });
+
+export const volunteerForEvent = (req, res) =>
+  handleEventXpAction(req, res, {
+    action: "VOLUNTEER",
+    successMessage: "Event volunteering recorded",
+  });

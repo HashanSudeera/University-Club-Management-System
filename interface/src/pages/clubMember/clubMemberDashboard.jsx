@@ -8,7 +8,7 @@ import TopNavbar from '../../components/Dashboard/TopNavbar.jsx';
 import SideNavbar from '../../components/Dashboard/SideNavbar.jsx';
 import SmallFullCalendar from '../../components/Dashboard/SmallCalendar.jsx';
 import MemberTierCard from '../../components/MemberTierCard.jsx';
-import { useAuth } from '../../context/AuthContext.jsx';
+import ClubTierBadge from '../../components/ClubTierBadge.jsx';
 
 const API_BASE_URL = 'http://localhost:4000';
 
@@ -23,6 +23,11 @@ const getImageUrl = (path) => {
     return path;
   }
   return `${API_BASE_URL}/${path}`;
+};
+
+const getImagePosition = (path) => {
+  const match = String(path || '').match(/#pos=(\d+(?:\.\d+)?),(\d+(?:\.\d+)?)$/);
+  return match ? `${match[1]}% ${match[2]}%` : '50% 50%';
 };
 
 const ClubMemberDashboard = () => {
@@ -120,7 +125,7 @@ const ClubMemberDashboard = () => {
     return { month, date, time };
   };
 
-  const handleDateSelection = (dateStr) => {
+  const handleDateSelection = () => {
     navigate('/eventcalendar');
   };
 
@@ -172,28 +177,50 @@ const ClubMemberDashboard = () => {
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6">
-                    {joinedClubs.map((club) => (
-                      <Link to="/club" key={club._id}>
-                        <div className="rounded-xl overflow-hidden shadow-sm hover:shadow-md transition-shadow flex flex-col bg-white border border-blue-100">
-                          <div className="h-40 md:h-48 bg-blue-200 flex items-center justify-center overflow-hidden">
-                            {club.logo_path || club.banner_path ? (
-                              <img src={club.logo_path || club.banner_path} alt={club.club_name} className="w-full h-full object-cover" />
-                            ) : (
-                              <ImageIcon size={56} className="text-blue-300 md:w-16 md:h-16" strokeWidth={1.5} />
-                            )}
-                          </div>
-                          <div className="bg-blue-600 p-4 flex justify-between items-center min-h-[5rem]">
-                            <div className="pr-2">
-                              <h3 className="text-white text-lg font-semibold leading-tight">{club.club_name}</h3>
-                              <p className="text-blue-100 text-sm line-clamp-1 mt-0.5">{club.description || 'No description provided.'}</p>
+                    {joinedClubs.map((club) => {
+                      const cardImage = club.banner_path || club.logo_path;
+                      return (
+                        <Link to={`/club/${club._id}`} key={club._id}>
+                          <div className="rounded-xl overflow-hidden shadow-sm hover:shadow-md transition-shadow flex flex-col bg-white border border-blue-100 group cursor-pointer h-full">
+                            {/* Club Banner Image + Top-Right Tier Ribbon */}
+                            <div className="h-40 md:h-48 bg-[#899bb1] group-hover:bg-[#7a8da5] transition-colors flex items-center justify-center overflow-hidden relative">
+                              {cardImage ? (
+                                <img
+                                  src={getImageUrl(cardImage)}
+                                  alt={club.club_name}
+                                  style={{ objectPosition: getImagePosition(cardImage) }}
+                                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                                />
+                              ) : (
+                                <ImageIcon size={56} className="text-[#031428] md:w-16 md:h-16" strokeWidth={1.5} />
+                              )}
+                              <ClubTierBadge
+                                variant="ribbon"
+                                clubTier={club.clubTier}
+                                score={club.gamificationScore}
+                              />
+                              <span className="absolute bottom-2.5 right-2.5 bg-[#031428]/80 backdrop-blur-xs text-white text-[11px] font-semibold px-2.5 py-1 rounded-full flex items-center gap-1">
+                                <Users size={12} />
+                                {club.membership?.length || 0}
+                              </span>
                             </div>
-                            <span className="bg-yellow-500 text-blue-900 px-3.5 py-1 rounded text-xs font-bold shrink-0">
-                              {club.category}
-                            </span>
+                            <div className="bg-[#031428] p-4 flex justify-between items-center min-h-[5rem] flex-1">
+                              <div className="pr-2 min-w-0">
+                                <h3 className="text-white text-lg font-semibold leading-tight group-hover:text-[#f0c05a] transition-colors truncate">
+                                  {club.club_name}
+                                </h3>
+                                <p className="text-gray-300 text-sm line-clamp-1 mt-0.5">
+                                  {club.description || 'No description provided.'}
+                                </p>
+                              </div>
+                              <span className="bg-[#f0c05a] text-[#031428] px-3.5 py-1 rounded text-xs font-bold shrink-0 shadow-sm">
+                                {club.category}
+                              </span>
+                            </div>
                           </div>
-                        </div>
-                      </Link>
-                    ))}
+                        </Link>
+                      );
+                    })}
                   </div>
                 )}
               </div>

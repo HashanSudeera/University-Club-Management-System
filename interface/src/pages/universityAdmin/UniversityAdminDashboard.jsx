@@ -1,6 +1,6 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import axios from "axios";
-import { useNavigate, Link } from "react-router-dom";
+import { Link } from "react-router-dom";
 import {
   Image as ImageIcon,
   Calendar as CalendarIcon,
@@ -96,17 +96,8 @@ const CustomTooltip = ({ active, payload, coordinate }) => {
 };
 
 const UniversityAdminDashboard = () => {
-
-  // Mock data for clubs (kept untouched as requested)
-  const clubs = Array(5).fill({
-    name: 'Club name',
-    description: 'This is a club description',
-    category: 'Sport',
-  });
-
-  // Mock data for right-sidebar event list
-    const [events, setEvents] = useState([]);
-  const [loadingEvents, setLoadingEvents] = useState(true);
+  // Right-sidebar live events
+  const [events, setEvents] = useState([]);
 
   useEffect(() => {
     const fetchLiveEvents = async () => {
@@ -117,8 +108,6 @@ const UniversityAdminDashboard = () => {
         }
       } catch (err) {
         console.error("Error fetching events:", err);
-      } finally {
-        setLoadingEvents(false);
       }
     };
     fetchLiveEvents();

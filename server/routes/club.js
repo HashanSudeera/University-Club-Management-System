@@ -3,6 +3,7 @@ import express from "express";
 import {
   createClub,
   getAllClubs,
+  getMyJoinedClubs,
   getClubLeaderboard,
   searchClubAdminCandidates,
   assignClubAdmin,
@@ -30,6 +31,7 @@ import {
 const router = express.Router();
 
 router.get("/", getAllClubs);
+router.get("/my-clubs", verifyToken, getMyJoinedClubs);
 router.get("/leaderboard", getClubLeaderboard);
 router.get(
   "/admins/search",

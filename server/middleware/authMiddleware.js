@@ -2,7 +2,8 @@ import jwt from "jsonwebtoken";
 import { ACCESS_TOKEN_SECRET } from "../config.js";
 import User from "../models/User.js";
 import Membership from "../models/Membership.js";
-import { defineAbilityFor } from "../rbac/ability.js";
+import Club from "../models/ClubPage.js";
+import { defineAbilityFor, ROLES } from "../rbac/ability.js";
 
 export const verifyToken = async (req, res, next) => {
   const authHeader = req.headers.authorization;
@@ -19,19 +20,42 @@ export const verifyToken = async (req, res, next) => {
       return res.status(401).json({ message: "User no longer exists" });
     }
 
-    const execMemberships = await Membership.find({
-      user_id: dbUser._id,
-      club_role: { $in: ["Secretary", "Treasure"] },
-    })
-      .populate("club_id", "club_id")
-      .lean();
+    const [execMemberships, managedClubs] = await Promise.all([
+      Membership.find({
+        user_id: dbUser._id,
+        club_role: { $in: ["Secretary", "Treasure"] },
+      })
+        .populate("club_id", "club_id")
+        .lean(),
+      dbUser.role === ROLES.CLUB_ADMIN
+        ? Club.find({
+            $or: [
+              ...(dbUser.user_id ? [{ clubadmin_id: dbUser.user_id }] : []),
+              { createdBy: dbUser._id },
+            ],
+          })
+            .select("club_id")
+            .lean()
+        : Promise.resolve([]),
+    ]);
+
+    const managedClubIds = [];
+    managedClubs.forEach((c) => {
+      if (c.club_id) managedClubIds.push(c.club_id);
+      if (c._id) managedClubIds.push(String(c._id));
+    });
 
     req.user = {
       id: String(dbUser._id),
       user_id: dbUser.user_id,
       role: dbUser.role,
+      managedClubIds,
       memberships: execMemberships.map((m) => ({
-        clubMongoId: m.club_id?._id ? String(m.club_id._id) : m.club_id ? String(m.club_id) : undefined,
+        clubMongoId: m.club_id?._id
+          ? String(m.club_id._id)
+          : m.club_id
+          ? String(m.club_id)
+          : undefined,
         clubCustomId: m.club_id?.club_id,
         club_role: m.club_role,
       })),

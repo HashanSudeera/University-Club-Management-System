@@ -4,7 +4,7 @@ import { Toaster } from "react-hot-toast";
 import { AppAbilityProvider } from "./rbac/AbilityContext";
 import "./index.css";
 
-//pages
+// Pages
 import Register from "./pages/Register";
 import Login from "./pages/Login";
 import ClubAdminDashboard from "./pages/clubAdmin/clubAdminDashboard";
@@ -37,59 +37,39 @@ function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
-        {/* Global Toast Notification Container */}
-        <Toaster 
-          position="top-right" 
-          reverseOrder={false}
-          toastOptions={{
-            duration: 4000,
-            style: {
-              background: '#031428',
-              color: '#fff',
-              fontSize: '14px',
-              borderRadius: '10px',
-              padding: '12px 16px',
-            },
-            success: {
-              iconTheme: {
-                primary: '#4ade80',
-                secondary: '#031428',
-              },
-            },
-            error: {
-              iconTheme: {
-                primary: '#ef4444',
-                secondary: '#031428',
-              },
-            },
-          }}
-        />
-        <Routes></Routes>
-        <Routes>
-          <Route
-            path="/login"
-            element={
-              <PublicRoute>
-                <Login />
-              </PublicRoute>
-            }
-          />
-          <Route
-            path="/"
-            element={
-                <Home />
-            }
-          />
-          <Route
-            path="/register"
-            element={
-              <PublicRoute>
-                <Register />
-              </PublicRoute>
-            }
-          />
         <AppAbilityProvider>
+          {/* Global Toast Notification Container */}
+          <Toaster
+            position="top-right"
+            reverseOrder={false}
+            toastOptions={{
+              duration: 4000,
+              style: {
+                background: "#031428",
+                color: "#fff",
+                fontSize: "14px",
+                borderRadius: "10px",
+                padding: "12px 16px",
+              },
+              success: {
+                iconTheme: {
+                  primary: "#4ade80",
+                  secondary: "#031428",
+                },
+              },
+              error: {
+                iconTheme: {
+                  primary: "#ef4444",
+                  secondary: "#031428",
+                },
+              },
+            }}
+          />
+
           <Routes>
+            <Route path="/" element={<Home />} />
+            <Route path="/AboutUs" element={<AboutUs />} />
+
             <Route
               path="/login"
               element={
@@ -98,7 +78,6 @@ function App() {
                 </PublicRoute>
               }
             />
-            <Route path="/" element={<Home />} />
             <Route
               path="/register"
               element={
@@ -121,6 +100,23 @@ function App() {
                 <PublicRoute>
                   <OTPVerification />
                 </PublicRoute>
+              }
+            />
+
+            <Route
+              path="/dashboard"
+              element={
+                <PrivateRoute>
+                  {(_auth, ability) =>
+                    ability.can("read", "PlatformStats") ? (
+                      <UniversityAdminDashboard />
+                    ) : ability.can("create", "Club") ? (
+                      <ClubAdminDashboard />
+                    ) : (
+                      <ClubMamberDashboard />
+                    )
+                  }
+                </PrivateRoute>
               }
             />
 
@@ -150,6 +146,14 @@ function App() {
             />
 
             <Route
+              path="/explore"
+              element={
+                <PrivateRoute action="read" subject="Club">
+                  <ClubExplore />
+                </PrivateRoute>
+              }
+            />
+            <Route
               path="/club/:id"
               element={
                 <PrivateRoute action="read" subject="Club">
@@ -158,155 +162,10 @@ function App() {
               }
             />
             <Route
-              path="/ClubadminRequest"
+              path="/clubRegister"
               element={
-                <PrivateRoute action="manage" subject="ClubAdminRequest">
-                  <ClubadminRequest />
-                </PrivateRoute>
-              }
-            />
-            <Route
-              path="/announcements"
-              element={
-                <PrivateRoute action="read" subject="Announcement">
-                  <Announcement />
-                </PrivateRoute>
-              }
-            />
-            <Route
-              path="/eventcalendar"
-              element={
-                <PrivateRoute action="read" subject="Event">
-                  <EventCalendar />
-                </PrivateRoute>
-              }
-            />
-
-          <Route
-            path="/AddEvent"
-            element={
-              <PrivateRoute>
-                <CreateEvent />
-              </PrivateRoute>
-            }
-          />
-                    <Route
-            path="/events"
-            element={
-              <PrivateRoute>
-                <EventList />
-              </PrivateRoute>
-            }
-          />
-          <Route
-            path="/events/:id"
-            element={
-              <PrivateRoute>
-                <EventDetail />
-              </PrivateRoute>
-            }
-          />
-           <Route
-            path="/events/:id/participants"
-            element={
-              <PrivateRoute>
-                <EventParticipants />
-              </PrivateRoute>
-            }
-          />
-          <Route
-            path="/my-registrations"
-            element={
-              <PrivateRoute>
-                <MyRegistrations />
-              </PrivateRoute>
-            }
-          />
-          <Route
-            path="/dashboard"
-            element={
-              <PrivateRoute>
-                {(auth) =>
-                  console.log(auth) ||
-                  (auth.role === "Uni Admin" ? (
-                    <UniversityAdminDashboard />
-                  ) : auth.role === "Club Admin" ? (
-                    <ClubAdminDashboard />
-                  ) : (
-                    <ClubMamberDashboard />
-                  ))
-                }
-              </PrivateRoute>
-            }
-          />
-          <Route
-            path="/explore"
-            element={
-              <PrivateRoute>
-                <ClubExplore />
-              </PrivateRoute>
-            }
-          />
-          <Route
-            path="/clubmanage"
-            element={
-              <PrivateRoute>
-                <ClubManage />
-              </PrivateRoute>
-            }
-          />
-          <Route
-            path="/clubmembermanage"
-            element={
-              <PrivateRoute>
-                <ClubMemberManage />
-              </PrivateRoute>
-            }
-          />
-          <Route 
-            path="/AboutUs" 
-            element={
-              <AboutUs />
-            } 
-          />
-          <Route 
-            path="/clubRegister" 
-            element={
-              <PrivateRoute>
-              <ClubRegister />
-              </PrivateRoute>
-            } 
-          />
-        </Routes>
-            <Route
-              path="/AddEvent"
-              element={
-                <PrivateRoute action="create" subject="Event">
-                  <CreateEvent />
-                </PrivateRoute>
-              }
-            />
-            <Route
-              path="/dashboard"
-              element={
-                <PrivateRoute>
-                  {(_auth, ability) =>
-                    ability.can("read", "PlatformStats") ? (
-                      <UniversityAdminDashboard />
-                    ) : ability.can("create", "Club") ? (
-                      <ClubAdminDashboard />
-                    ) : (
-                      <ClubMamberDashboard />
-                    )
-                  }
-                </PrivateRoute>
-              }
-            />
-            <Route
-              path="/explore"
-              element={
-                <PrivateRoute action="read" subject="Club">
-                  <ClubExplore />
+                <PrivateRoute action="create" subject="Club">
+                  <ClubRegister />
                 </PrivateRoute>
               }
             />
@@ -342,15 +201,74 @@ function App() {
                 </PrivateRoute>
               }
             />
-            <Route path="/AboutUs" element={<AboutUs />} />
             <Route
-              path="/clubRegister"
+              path="/ClubadminRequest"
               element={
-                <PrivateRoute action="create" subject="Club">
-                  <ClubRegister />
+                <PrivateRoute action="manage" subject="ClubAdminRequest">
+                  <ClubadminRequest />
                 </PrivateRoute>
               }
             />
+
+            <Route
+              path="/announcements"
+              element={
+                <PrivateRoute action="read" subject="Announcement">
+                  <Announcement />
+                </PrivateRoute>
+              }
+            />
+
+            {/* Events & Tickets routes guarded by CASL RBAC */}
+            <Route
+              path="/eventcalendar"
+              element={
+                <PrivateRoute action="read" subject="Event">
+                  <EventCalendar />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="/AddEvent"
+              element={
+                <PrivateRoute action="create" subject="Event">
+                  <CreateEvent />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="/events"
+              element={
+                <PrivateRoute action="read" subject="Event">
+                  <EventList />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="/events/:id"
+              element={
+                <PrivateRoute action="read" subject="Event">
+                  <EventDetail />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="/events/:id/participants"
+              element={
+                <PrivateRoute action="manageParticipants" subject="Event">
+                  <EventParticipants />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="/my-registrations"
+              element={
+                <PrivateRoute action="register" subject="Event">
+                  <MyRegistrations />
+                </PrivateRoute>
+              }
+            />
+
             <Route
               path="/ranking"
               element={

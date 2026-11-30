@@ -341,7 +341,18 @@ const OTPVerification = () => {
                   ))}
                 </div>
 
-                <div className="flex justify-center mt-4">
+                <div className="flex justify-center">
+                  <button
+                    type="button"
+                    onClick={handlePasteFromClipboard}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 bg-blue-50 hover:bg-blue-100 border border-blue-200 px-3.5 py-1.5 rounded-lg transition-colors cursor-pointer"
+                  >
+                    <ClipboardPaste size={14} />
+                    Paste OTP Code
+                  </button>
+                </div>
+
+                <div className="flex justify-center mt-2">
                   <span className="text-sm text-gray-500">
                     Didn't receive code?
                     {timeLeft > 0 ? (
