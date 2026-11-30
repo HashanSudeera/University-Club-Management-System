@@ -226,12 +226,6 @@ const ClubAdminDashboard = () => {
                             <h3 className="text-lg md:text-xl font-bold leading-tight">
                               {adminClub.club_name}
                             </h3>
-                            <ClubTierBadge
-                              clubTier={adminClub.clubTier}
-                              score={adminClub.gamificationScore}
-                              showScore={true}
-                              size="sm"
-                            />
                           </div>
                           <p className="text-gray-300 text-xs md:text-sm mt-0.5 line-clamp-2">
                             {adminClub.description || 'No description provided.'}

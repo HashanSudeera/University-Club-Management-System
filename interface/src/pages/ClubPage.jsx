@@ -950,7 +950,8 @@ function ClubPage() {
             </div>
             {canShowAddEventBtn && (
               <Link
-                to="/AddEvent"
+                to={`/AddEvent?clubId=${encodeURIComponent(club.club_id || club._id)}`}
+                state={{ club }}
                 draggable={false}
                 onDragStart={(e) => e.stopPropagation()}
                 className="bg-[#0b1b32] hover:bg-slate-800 text-white text-xs font-medium px-3.5 py-1.5 rounded-lg transition-colors cursor-pointer inline-flex items-center"
@@ -975,12 +976,20 @@ function ClubPage() {
                   : 'TBA';
                 const day = eventDate ? eventDate.getDate() : '--';
 
+                const eventTargetId = event._id || event.event_id;
+                const displayTime =
+                  event.time ||
+                  (eventDate
+                    ? eventDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                    : 'Time TBA');
+
                 return (
-                  <div
-                    key={event._id}
-                    className="p-4 rounded-xl border border-gray-100 bg-[#fafbfd] hover:border-gray-200 transition-colors flex gap-4 items-start"
+                  <Link
+                    key={eventTargetId}
+                    to={`/events/${eventTargetId}`}
+                    className="p-4 rounded-xl border border-gray-100 bg-[#fafbfd] hover:border-blue-200 hover:bg-blue-50/40 transition-colors flex gap-4 items-start group cursor-pointer"
                   >
-                    <div className="bg-[#0b1b32] text-white rounded-xl w-12 h-14 flex flex-col items-center justify-center shrink-0 shadow-sm">
+                    <div className="bg-[#0b1b32] text-white rounded-xl w-12 h-14 flex flex-col items-center justify-center shrink-0 shadow-sm group-hover:bg-blue-900 transition-colors">
                       <span className="text-[9px] font-semibold uppercase tracking-wider text-slate-300">
                         {month}
                       </span>
@@ -989,7 +998,7 @@ function ClubPage() {
 
                     <div className="flex-1 min-w-0">
                       <div className="flex items-start justify-between gap-2">
-                        <h3 className="text-sm font-bold text-[#0b1b32] leading-snug">
+                        <h3 className="text-sm font-bold text-[#0b1b32] group-hover:text-blue-700 transition-colors leading-snug">
                           {event.title || event.event_name || 'Club Event'}
                         </h3>
                         {event.category && (
@@ -1000,10 +1009,10 @@ function ClubPage() {
                       </div>
 
                       <p className="text-xs text-gray-400 mt-1">
-                        {event.time || 'Time TBA'} • {event.location || 'Campus'}
+                        {displayTime} • {event.location || 'Campus'}
                       </p>
                     </div>
-                  </div>
+                  </Link>
                 );
               })}
             </div>

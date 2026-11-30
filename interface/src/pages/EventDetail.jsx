@@ -34,6 +34,20 @@ import TopNavbar from '../components/Dashboard/TopNavbar.jsx';
 import SideNavbar from '../components/Dashboard/SideNavbar.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 
+const API_BASE_URL = 'http://localhost:4000';
+
+const getPosterUrl = (path) => {
+  if (!path) return '';
+  if (
+    path.startsWith('http://') ||
+    path.startsWith('https://') ||
+    path.startsWith('data:')
+  ) {
+    return path;
+  }
+  return `${API_BASE_URL}${path.startsWith('/') ? path : `/${path}`}`;
+};
+
 const EventDetail = () => {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -193,7 +207,7 @@ const EventDetail = () => {
       type: event.type || 'register',
       poster: null,
     });
-    setPosterPreview(event.poster_path ? `http://localhost:4000${event.poster_path}` : null);
+    setPosterPreview(event.poster_path ? getPosterUrl(event.poster_path) : null);
     setShowEditModal(true);
   };
 
@@ -328,20 +342,28 @@ const EventDetail = () => {
             {event && (
               <div className="bg-white rounded-2xl shadow-sm border border-blue-100 overflow-hidden">
 
-                {/* Banner */}
-                <div className="h-56 bg-[#031428] flex items-center justify-center overflow-hidden relative">
+                {/* Event Poster Showcase (Full Uncropped Image) */}
+                <div className="bg-[#031428] flex items-center justify-center overflow-hidden relative min-h-56">
                   {event.poster_path ? (
-                    <img
-                      src={`http://localhost:4000${event.poster_path}`}
-                      alt={event.title}
-                      onError={(e) => { e.target.style.display = 'none'; }}
-                      className="w-full h-full object-cover"
-                    />
+                    <>
+                      <img
+                        src={getPosterUrl(event.poster_path)}
+                        alt=""
+                        aria-hidden="true"
+                        className="absolute inset-0 w-full h-full object-cover blur-2xl opacity-35 scale-110 pointer-events-none"
+                      />
+                      <img
+                        src={getPosterUrl(event.poster_path)}
+                        alt={event.title}
+                        onError={(e) => { e.target.style.display = 'none'; }}
+                        className="relative z-10 w-full h-auto max-h-[600px] object-contain mx-auto"
+                      />
+                    </>
                   ) : (
                     <span className="text-amber-200 text-6xl font-black opacity-20">EVT</span>
                   )}
 
-                  <div className="absolute top-4 right-4 flex gap-2">
+                  <div className="absolute top-4 right-4 z-20 flex gap-2">
                     <span className="px-3.5 py-1 rounded-full text-xs font-bold bg-[#031428]/85 text-emerald-300 backdrop-blur-md border border-emerald-400/30">
                       {event.type === 'register' ? 'Registration Open' : 'Open for All'}
                     </span>

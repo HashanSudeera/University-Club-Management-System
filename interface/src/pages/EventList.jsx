@@ -25,6 +25,23 @@ import SideNavbar from '../components/Dashboard/SideNavbar.jsx';
 import { Can, useAbility } from '@casl/react';
 import { useAuth } from '../context/AuthContext.jsx';
 
+const getPosterUrl = (path) => {
+  if (!path) return '';
+  if (
+    path.startsWith('http://') ||
+    path.startsWith('https://') ||
+    path.startsWith('data:')
+  ) {
+    return path;
+  }
+  return `http://localhost:4000${path.startsWith('/') ? path : `/${path}`}`;
+};
+
+const getPosterPosition = (path) => {
+  const match = String(path || '').match(/#pos=(\d+(?:\.\d+)?),(\d+(?:\.\d+)?)$/);
+  return match ? `${match[1]}% ${match[2]}%` : '50% 50%';
+};
+
 const EventList = () => {
   const [activeTab, setActiveTab] = useState('explore'); // 'explore' or 'registrations'
   const [events, setEvents] = useState([]);
@@ -125,20 +142,28 @@ const EventList = () => {
     }
   };
 
-  // Filter events by Search keyword and Status pill
-  const filteredEvents = events.filter((evt) => {
-    const term = searchTerm.toLowerCase();
-    const matchesSearch = 
-      evt.title?.toLowerCase().includes(term) ||
-      evt.location?.toLowerCase().includes(term) ||
-      evt.club_id?.toLowerCase().includes(term);
+  // Filter and sort events so newly created events appear at the top
+  const filteredEvents = events
+    .filter((evt) => {
+      const term = searchTerm.toLowerCase();
+      const matchesSearch =
+        evt.title?.toLowerCase().includes(term) ||
+        evt.location?.toLowerCase().includes(term) ||
+        evt.club_id?.toLowerCase().includes(term);
 
-    const matchesStatus = 
-      statusFilter === 'All' || 
-      evt.status?.toLowerCase() === statusFilter.toLowerCase();
+      const matchesStatus =
+        statusFilter === 'All' ||
+        evt.status?.toLowerCase() === statusFilter.toLowerCase();
 
-    return matchesSearch && matchesStatus;
-  });
+      return matchesSearch && matchesStatus;
+    })
+    .sort((a, b) => {
+      const timeDiff =
+        new Date(b.createdAt || b.date || 0).getTime() -
+        new Date(a.createdAt || a.date || 0).getTime();
+      if (timeDiff !== 0) return timeDiff;
+      return String(b._id || '').localeCompare(String(a._id || ''));
+    });
 
     // Live dynamic counter per status
   const statusCounts = {
@@ -395,8 +420,9 @@ const EventList = () => {
                           <div className="h-36 bg-[#031428] flex items-center justify-center overflow-hidden relative">
                             {event.poster_path ? (
                               <img
-                                src={`http://localhost:4000${event.poster_path}`}
+                                src={getPosterUrl(event.poster_path)}
                                 alt={event.title}
+                                style={{ objectPosition: getPosterPosition(event.poster_path) }}
                                 onError={(e) => { e.target.style.display = 'none'; }}
                                 className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                               />

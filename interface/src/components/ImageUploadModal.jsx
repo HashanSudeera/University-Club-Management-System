@@ -17,6 +17,34 @@ const parseInitialPosition = (src = '') => {
 
 const stripPositionHash = (src = '') => String(src).replace(/#pos=\d+(?:\.\d+)?,\d+(?:\.\d+)?$/, '');
 
+const renderFullPosterDataUrl = (dataUrl) =>
+  new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const maxDim = 1600;
+      const longest = Math.max(img.naturalWidth, img.naturalHeight);
+      if (!longest || longest <= maxDim) {
+        return resolve(dataUrl);
+      }
+
+      const ratio = maxDim / longest;
+      const targetW = Math.round(img.naturalWidth * ratio);
+      const targetH = Math.round(img.naturalHeight * ratio);
+
+      const canvas = document.createElement('canvas');
+      canvas.width = targetW;
+      canvas.height = targetH;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return resolve(dataUrl);
+
+      ctx.drawImage(img, 0, 0, targetW, targetH);
+      const mimeType = dataUrl.startsWith('data:image/png') ? 'image/png' : 'image/jpeg';
+      resolve(canvas.toDataURL(mimeType, 0.92));
+    };
+    img.onerror = () => reject(new Error('Failed to process poster resolution'));
+    img.src = dataUrl;
+  });
+
 const renderPositionedDataUrl = (dataUrl, position, variant) =>
   new Promise((resolve, reject) => {
     const img = new Image();
@@ -78,6 +106,7 @@ function ImageUploadModalContent({
   const [urlPreviewError, setUrlPreviewError] = useState(false);
   const [position, setPosition] = useState(() => parseInitialPosition(initialImage));
   const [isDraggingImg, setIsDraggingImg] = useState(false);
+  const [imageDimensions, setImageDimensions] = useState(null);
   const [caption, setCaption] = useState(initialCaption || '');
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState('');
@@ -147,6 +176,13 @@ function ImageUploadModalContent({
   };
 
   const getFinalImageValue = async () => {
+    if (previewVariant === 'poster') {
+      if (activeTab === 'device') {
+        return renderFullPosterDataUrl(fileDataUrl);
+      }
+      return stripPositionHash(imageUrl.trim());
+    }
+
     if (activeTab === 'device') {
       const shouldCrop =
         previewVariant === 'banner' ||
@@ -225,51 +261,84 @@ function ImageUploadModalContent({
   const canSubmit =
     !uploading && (activeTab === 'device' ? Boolean(fileDataUrl) : Boolean(imageUrl.trim()));
 
-  const renderDraggablePreview = (src, altText) => (
-    <div className="space-y-2">
-      <div
-        ref={previewBoxRef}
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerUp}
-        className={`relative overflow-hidden border border-gray-200 bg-slate-100 select-none touch-none ${frameClass} ${
-          isDraggingImg ? 'cursor-grabbing' : 'cursor-grab'
-        }`}
-      >
-        <img
-          src={src}
-          alt={altText}
-          draggable={false}
-          style={{ objectPosition: `${position.x}% ${position.y}%` }}
-          onError={() => {
-            if (activeTab === 'url') setUrlPreviewError(true);
-          }}
-          className="w-full h-full object-cover pointer-events-none"
-        />
-        <span className="absolute bottom-2 left-1/2 -translate-x-1/2 bg-black/60 backdrop-blur-xs text-white text-[10px] font-semibold px-2.5 py-1 rounded-full flex items-center gap-1 pointer-events-none whitespace-nowrap">
-          <Move className="w-3 h-3" />
-          Drag to reposition
-        </span>
-      </div>
+  const renderDraggablePreview = (src, altText) => {
+    if (previewVariant === 'poster') {
+      return (
+        <div className="space-y-2">
+          <div className="relative w-full max-h-80 rounded-xl border border-gray-200 bg-[#0b1b32]/5 flex items-center justify-center p-2 overflow-hidden">
+            <img
+              src={src}
+              alt={altText}
+              onLoad={(e) => {
+                setImageDimensions({
+                  width: e.currentTarget.naturalWidth,
+                  height: e.currentTarget.naturalHeight,
+                });
+              }}
+              onError={() => {
+                if (activeTab === 'url') setUrlPreviewError(true);
+              }}
+              className="max-h-72 w-auto max-w-full object-contain rounded-lg shadow-xs"
+            />
+          </div>
+          <div className="flex items-center justify-between text-[11px] text-gray-500">
+            <span>Full poster ratio preserved (no crop)</span>
+            {imageDimensions && (
+              <span className="font-semibold text-[#0b1b32]">
+                {imageDimensions.width} × {imageDimensions.height} px
+              </span>
+            )}
+          </div>
+        </div>
+      );
+    }
 
-      <div className="flex items-center justify-between text-[11px] text-gray-500">
-        <span>
-          Position: {position.x}% × {position.y}%
-        </span>
-        {(position.x !== 50 || position.y !== 50) && (
-          <button
-            type="button"
-            onClick={() => setPosition({ x: 50, y: 50 })}
-            className="inline-flex items-center gap-1 font-semibold text-[#0b1b32] hover:underline cursor-pointer"
-          >
-            <RotateCcw className="w-3 h-3" />
-            Reset position
-          </button>
-        )}
+    return (
+      <div className="space-y-2">
+        <div
+          ref={previewBoxRef}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+          onPointerCancel={handlePointerUp}
+          className={`relative overflow-hidden border border-gray-200 bg-slate-100 select-none touch-none ${frameClass} ${
+            isDraggingImg ? 'cursor-grabbing' : 'cursor-grab'
+          }`}
+        >
+          <img
+            src={src}
+            alt={altText}
+            draggable={false}
+            style={{ objectPosition: `${position.x}% ${position.y}%` }}
+            onError={() => {
+              if (activeTab === 'url') setUrlPreviewError(true);
+            }}
+            className="w-full h-full object-cover pointer-events-none"
+          />
+          <span className="absolute bottom-2 left-1/2 -translate-x-1/2 bg-black/60 backdrop-blur-xs text-white text-[10px] font-semibold px-2.5 py-1 rounded-full flex items-center gap-1 pointer-events-none whitespace-nowrap">
+            <Move className="w-3 h-3" />
+            Drag to reposition
+          </span>
+        </div>
+
+        <div className="flex items-center justify-between text-[11px] text-gray-500">
+          <span>
+            Position: {position.x}% × {position.y}%
+          </span>
+          {(position.x !== 50 || position.y !== 50) && (
+            <button
+              type="button"
+              onClick={() => setPosition({ x: 50, y: 50 })}
+              className="inline-flex items-center gap-1 font-semibold text-[#0b1b32] hover:underline cursor-pointer"
+            >
+              <RotateCcw className="w-3 h-3" />
+              Reset position
+            </button>
+          )}
+        </div>
       </div>
-    </div>
-  );
+    );
+  };
 
   return (
     <div
