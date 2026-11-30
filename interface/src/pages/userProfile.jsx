@@ -570,7 +570,32 @@ function UserProfile() {
             </div>
           </form>
         </div>
-      </main>
+
+        {/* Recent XP Activity Log */}
+        {xpHistory.length > 0 && (
+          <div className="bg-white p-6 md:p-8 rounded-xl shadow-sm border border-gray-100">
+            <h2 className="text-lg font-bold text-[#031428] mb-4">Recent Club XP Activity</h2>
+            <div className="divide-y divide-gray-100">
+              {xpHistory.map((log) => (
+                <div key={log._id} className="py-3 flex items-center justify-between text-sm">
+                  <div>
+                    <p className="font-semibold text-[#031428]">
+                      {log.action.replace(/_/g, ' ')}
+                      {log.clubId?.club_name ? ` — ${log.clubId.club_name}` : ''}
+                    </p>
+                    <p className="text-xs text-gray-400">
+                      {new Date(log.createdAt).toLocaleString()}
+                    </p>
+                  </div>
+                  <span className="font-bold text-emerald-600 bg-emerald-50 px-3 py-1 rounded-full text-xs">
+                    +{log.points} XP
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

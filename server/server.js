@@ -11,11 +11,11 @@ import eventRegisterRoutes from "./routes/eventRegisterRoutes.js";
 import adminRoutes from './routes/admin.js';
 import clubadminRoutes from './routes/clubAdmin.js';
 import clubRoutes from "./routes/club.js";
+import { startTicketCleanup } from "./utils/ticketCleanup.js";
 
 import userRoutes from "./routes/userRoutes.js";
 
 const app = express();
-app.use(express.json());
 app.use(
     cors({
         origin: "http://localhost:5173", //frontend URL
@@ -23,7 +23,9 @@ app.use(
     })
 );
 app.use(cookieParser());
-app.use(express.json());
+app.use(express.json({ limit: "10mb" }));
+app.use("/tickets", express.static("tickets"));
+app.use("/uploads", express.static("uploads"));
 
 //mmiddleware
 app.use((req, res, next) => {
@@ -45,6 +47,7 @@ mongoose.connect(MONGO_URL)
     .then(() => {
         app.listen(PORT, () => {
             console.log(`listeneing on port ${PORT} & DB connected`);
+            startTicketCleanup();
         })
     })
     .catch((error) => {

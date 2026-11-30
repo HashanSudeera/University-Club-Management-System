@@ -1,5 +1,6 @@
-import React from 'react';
-import { useNavigate, Link } from "react-router-dom";
+import React, { useState, useEffect } from 'react';
+import axios from "axios";
+import { Link } from "react-router-dom";
 import {
   Image as ImageIcon,
   Calendar as CalendarIcon,
@@ -95,27 +96,44 @@ const CustomTooltip = ({ active, payload, coordinate }) => {
 };
 
 const UniversityAdminDashboard = () => {
+  // Right-sidebar live events
+  const [events, setEvents] = useState([]);
 
-  // Mock data for clubs (kept untouched as requested)
-  const clubs = Array(5).fill({
-    name: 'Club name',
-    description: 'This is a club description',
-    category: 'Sport',
+  useEffect(() => {
+    const fetchLiveEvents = async () => {
+      try {
+        const res = await axios.get("http://localhost:4000/api/events");
+        if (res.data?.success) {
+          setEvents(res.data.data || []);
+        }
+      } catch (err) {
+        console.error("Error fetching events:", err);
+      }
+    };
+    fetchLiveEvents();
+  }, []);
+
+  const calendarEvents = events.map((event) => ({
+    id: event._id,
+    title: event.title,
+    date: event.date ? new Date(event.date).toISOString().split('T')[0] : '',
+    backgroundColor: '#004B73',
+  }));
+
+  const now = new Date();
+  now.setHours(0, 0, 0, 0);
+  const upcomingOnly = events.filter((e) => e.date && new Date(e.date) >= now).sort((a, b) => new Date(a.date) - new Date(b.date));
+  const recentPast = events.filter((e) => e.date && new Date(e.date) < now).sort((a, b) => new Date(b.date) - new Date(a.date));
+  const eventsList = [...upcomingOnly, ...recentPast].slice(0, 4).map((event) => {
+    const d = new Date(event.date);
+    return {
+      _id: event._id,
+      date: d.getDate(),
+      month: d.toLocaleString('en-US', { month: 'short' }).toUpperCase(),
+      title: event.title,
+      time: d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    };
   });
-
-  // Mock data for right-sidebar event list
-  const eventsList = [
-    { date: '14', month: 'OCT', title: 'Sport Meeting', time: '4:00 PM - 6:30 PM' },
-    { date: '14', month: 'OCT', title: 'Sport Meeting', time: '4:00 PM - 6:30 PM' },
-    { date: '14', month: 'OCT', title: 'Sport Meeting', time: '4:00 PM - 6:30 PM' }
-  ];
-
-  // FullCalendar Event Format
-  const calendarEvents = [
-    { title: 'Sport Meeting', date: '2026-07-14', backgroundColor: '#EF4444' },
-    { title: 'Web Dev Workshop', date: '2026-07-18', backgroundColor: '#F59E0B' },
-    { title: 'Hackathon Kickoff', date: '2026-07-25', backgroundColor: '#3B82F6' },
-  ];
 
   // ========================================================
   // NEW: MOCK DATA FOR UNIVERSITY ADMIN MIDDLE SECTION
