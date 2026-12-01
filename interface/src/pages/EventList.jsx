@@ -18,7 +18,8 @@ import {
   Sparkles,
   Clock,
   Copy,
-  Search
+  Search,
+  Crown
 } from 'lucide-react';
 import TopNavbar from '../components/Dashboard/TopNavbar.jsx';
 import SideNavbar from '../components/Dashboard/SideNavbar.jsx';
@@ -43,7 +44,7 @@ const getPosterPosition = (path) => {
 };
 
 const EventList = () => {
-  const [activeTab, setActiveTab] = useState('explore'); // 'explore' or 'registrations'
+  const [activeTab, setActiveTab] = useState('explore'); // 'explore', 'my-events', or 'registrations'
   const [events, setEvents] = useState([]);
   const [myRegistrations, setMyRegistrations] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -142,8 +143,26 @@ const EventList = () => {
     }
   };
 
+  // Identify events created by or assigned to the logged-in Club Admin
+  const isClubAdmin = auth?.role === 'Club Admin';
+  const currentUserId = String(auth?.user?._id || auth?.user?.id || '');
+  const managedClubIds = Array.isArray(auth?.user?.managedClubIds)
+    ? auth.user.managedClubIds.map((cid) => String(cid))
+    : [];
+
+  const isMyEvent = (evt) => {
+    if (!isClubAdmin) return false;
+    const creatorId = typeof evt.createdBy === 'object' ? evt.createdBy?._id : evt.createdBy;
+    const createdByMe = Boolean(currentUserId && creatorId && String(creatorId) === currentUserId);
+    const belongsToMyClub = Boolean(evt.club_id && managedClubIds.includes(String(evt.club_id)));
+    return createdByMe || belongsToMyClub;
+  };
+
+  const myEvents = events.filter(isMyEvent);
+  const baseEventList = activeTab === 'my-events' ? myEvents : events;
+
   // Filter and sort events so newly created events appear at the top
-  const filteredEvents = events
+  const filteredEvents = baseEventList
     .filter((evt) => {
       const term = searchTerm.toLowerCase();
       const matchesSearch =
@@ -165,15 +184,13 @@ const EventList = () => {
       return String(b._id || '').localeCompare(String(a._id || ''));
     });
 
-    // Live dynamic counter per status
+  // Live dynamic counter per status
   const statusCounts = {
-    All: events.length,
-    Ongoing: events.filter((e) => e.status?.toLowerCase() === 'ongoing').length,
-    completed: events.filter((e) => e.status?.toLowerCase() === 'completed').length,
-    postponed: events.filter((e) => e.status?.toLowerCase() === 'postponed').length,
+    All: baseEventList.length,
+    Ongoing: baseEventList.filter((e) => e.status?.toLowerCase() === 'ongoing').length,
+    completed: baseEventList.filter((e) => e.status?.toLowerCase() === 'completed').length,
+    postponed: baseEventList.filter((e) => e.status?.toLowerCase() === 'postponed').length,
   };
-
-  
 
   return (
     <div className="min-h-screen bg-blue-50 font-sans flex flex-col">
@@ -217,40 +234,62 @@ const EventList = () => {
               {/* ========================================================
                   PRETTY & MODERN TAB CONTROLS
               ======================================================== */}
-              <div className="flex items-center gap-3 bg-white p-1.5 rounded-xl border border-blue-100 shadow-sm w-fit">
+              <div className="flex flex-wrap items-center gap-2 bg-white p-1.5 rounded-2xl border border-blue-100 shadow-sm w-fit">
                 
                 {/* Tab 1: Explore Events */}
                 <button
                   onClick={() => setActiveTab('explore')}
-                  className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-xs md:text-sm font-bold transition-all cursor-pointer ${
+                  className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs md:text-sm font-bold transition-all cursor-pointer ${
                     activeTab === 'explore'
-                      ? 'bg-[#031428] text-white shadow-sm'
-                      : 'text-gray-600 hover:text-blue-950 hover:bg-blue-50'
+                      ? 'bg-gradient-to-r from-[#031428] via-[#092b52] to-[#031428] text-white shadow-md shadow-blue-950/15'
+                      : 'text-slate-600 hover:text-[#031428] hover:bg-blue-50/70'
                   }`}
                 >
-                  <Compass size={16} />
-                  Explore Events
-                  <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold ml-1 ${
-                    activeTab === 'explore' ? 'bg-blue-800 text-blue-100' : 'bg-gray-100 text-gray-600'
+                  <Compass size={16} className={activeTab === 'explore' ? 'text-amber-400' : 'text-blue-600'} />
+                  <span>Explore Events</span>
+                  <span className={`text-[10px] px-2 py-0.5 rounded-full font-extrabold ml-0.5 ${
+                    activeTab === 'explore' ? 'bg-white/15 text-white' : 'bg-slate-100 text-slate-600'
                   }`}>
                     {events.length}
                   </span>
                 </button>
 
-                {/* Tab 2: My Registrations (Passes) */}
+                {/* Tab 2: My Events (Exclusive to Club Admin) */}
+                {isClubAdmin && (
+                  <button
+                    onClick={() => setActiveTab('my-events')}
+                    className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs md:text-sm font-bold transition-all cursor-pointer ${
+                      activeTab === 'my-events'
+                        ? 'bg-gradient-to-r from-[#031428] via-[#092b52] to-[#031428] text-white shadow-md shadow-blue-950/15'
+                        : 'text-slate-600 hover:text-[#031428] hover:bg-blue-50/70'
+                    }`}
+                  >
+                    <Crown size={16} className={activeTab === 'my-events' ? 'text-amber-400' : 'text-amber-500'} />
+                    <span>My Events</span>
+                    <span className={`text-[10px] px-2 py-0.5 rounded-full font-extrabold ml-0.5 ${
+                      activeTab === 'my-events'
+                        ? 'bg-amber-400/20 text-amber-300 border border-amber-400/30'
+                        : 'bg-amber-50 text-amber-800 border border-amber-200/80'
+                    }`}>
+                      {myEvents.length}
+                    </span>
+                  </button>
+                )}
+
+                {/* Tab 3: My Registrations (Passes) */}
                 <Can I="register" a="Event">
                   <button
                     onClick={() => setActiveTab('registrations')}
-                    className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-xs md:text-sm font-bold transition-all cursor-pointer ${
+                    className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs md:text-sm font-bold transition-all cursor-pointer ${
                       activeTab === 'registrations'
-                        ? 'bg-[#031428] text-white shadow-sm'
-                        : 'text-gray-600 hover:text-blue-950 hover:bg-blue-50'
+                        ? 'bg-gradient-to-r from-[#031428] via-[#092b52] to-[#031428] text-white shadow-md shadow-blue-950/15'
+                        : 'text-slate-600 hover:text-[#031428] hover:bg-blue-50/70'
                     }`}
                   >
-                    <Ticket size={16} />
-                    My Registrations
-                    <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold ml-1 ${
-                      activeTab === 'registrations' ? 'bg-blue-800 text-blue-100' : 'bg-blue-100 text-blue-800'
+                    <Ticket size={16} className={activeTab === 'registrations' ? 'text-amber-400' : 'text-blue-600'} />
+                    <span>My Registrations</span>
+                    <span className={`text-[10px] px-2 py-0.5 rounded-full font-extrabold ml-0.5 ${
+                      activeTab === 'registrations' ? 'bg-white/15 text-white' : 'bg-blue-50 text-blue-800 border border-blue-200/80'
                     }`}>
                       {myRegistrations.length}
                     </span>
@@ -264,12 +303,38 @@ const EventList = () => {
               {error && <p className="text-center text-red-500 py-12">{error}</p>}
 
               {/* ========================================================
-                  TAB 1 CONTENT: EXPLORE EVENTS GRID
+                  TAB 1 & 2 CONTENT: EXPLORE / MY EVENTS GRID
               ======================================================== */}
-              {!loading && !error && activeTab === 'explore' && (
+              {!loading && !error && (activeTab === 'explore' || activeTab === 'my-events') && (
                 <div className="space-y-6">
 
-                                   {/* ========================================================
+                  {/* Executive Banner when viewing "My Events" */}
+                  {activeTab === 'my-events' && (
+                    <div className="bg-gradient-to-r from-[#031428] via-[#072142] to-[#031428] text-white rounded-2xl px-6 py-4 border border-blue-900/60 shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                      <div className="flex items-center gap-3.5">
+                        <div className="w-10 h-10 rounded-xl bg-amber-400/15 border border-amber-400/30 flex items-center justify-center shrink-0">
+                          <Crown size={19} className="text-amber-400" />
+                        </div>
+                        <div>
+                          <h2 className="text-sm md:text-base font-extrabold tracking-tight text-white">
+                            Your Managed Events
+                          </h2>
+                          <p className="text-xs text-slate-300">
+                            Events created by you or assigned to your club
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2.5 self-start sm:self-auto">
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-bold bg-white/10 border border-white/15 text-amber-300">
+                          <ShieldCheck size={13} className="text-amber-400" />
+                          <span>{myEvents.length} Owned {myEvents.length === 1 ? 'Event' : 'Events'}</span>
+                        </span>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* ========================================================
                       🌟 EXECUTIVE DISCOVERY & LIVE EVENT FILTER BAR
                   ======================================================== */}
                   <div className="bg-white/95 backdrop-blur-md rounded-2xl p-4 md:p-5 border border-slate-200/90 shadow-[0_4px_25px_rgba(3,20,40,0.04)] space-y-4">
@@ -402,96 +467,161 @@ const EventList = () => {
 
                   </div>
 
+                  {/* Events Grid or Empty State */}
                   {filteredEvents.length === 0 ? (
-                    <div className="bg-white rounded-2xl border border-blue-100 p-12 text-center text-gray-500">
-                      {events.length === 0 
-                        ? "No events currently scheduled. Check back soon!" 
-                        : "No events match your search or filter."}
+                    <div className="bg-white rounded-2xl border border-blue-100 p-12 text-center space-y-4 shadow-xs">
+                      <div className="w-14 h-14 rounded-2xl bg-blue-50 text-[#031428] flex items-center justify-center mx-auto">
+                        {activeTab === 'my-events' ? <Crown size={26} className="text-amber-500" /> : <Compass size={26} className="text-blue-600" />}
+                      </div>
+                      <div className="space-y-1">
+                        <h3 className="text-base font-bold text-[#031428]">
+                          {activeTab === 'my-events' && myEvents.length === 0
+                            ? "No Events Created Yet"
+                            : "No Matching Events"}
+                        </h3>
+                        <p className="text-xs text-gray-500">
+                          {activeTab === 'my-events' && myEvents.length === 0
+                            ? "Events you create as a Club Admin will appear here for easy management."
+                            : events.length === 0
+                            ? "No events currently scheduled. Check back soon!"
+                            : "Try clearing your search or selecting another status filter."}
+                        </p>
+                      </div>
+                      {activeTab === 'my-events' && myEvents.length === 0 && (
+                        <button
+                          onClick={() => navigate('/AddEvent')}
+                          className="inline-flex items-center gap-2 bg-[#031428] hover:bg-blue-900 text-white px-5 py-2.5 rounded-xl text-xs font-bold transition-all shadow-sm cursor-pointer"
+                        >
+                          <Plus size={14} className="text-amber-400" /> Create Your First Event
+                        </button>
+                      )}
                     </div>
                   ) : (
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                      {filteredEvents.map((event) => (
-                        <div
-                          key={event._id}
-                          onClick={() => navigate(`/events/${event._id}`)}
-                          className="rounded-xl overflow-hidden shadow-sm hover:shadow-md transition-all flex flex-col bg-white border border-blue-100 group cursor-pointer hover:-translate-y-0.5"
-                        >
-                          {/* Banner Image */}
-                          <div className="h-36 bg-[#031428] flex items-center justify-center overflow-hidden relative">
-                            {event.poster_path ? (
-                              <img
-                                src={getPosterUrl(event.poster_path)}
-                                alt={event.title}
-                                style={{ objectPosition: getPosterPosition(event.poster_path) }}
-                                onError={(e) => { e.target.style.display = 'none'; }}
-                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                              />
-                            ) : (
-                              <span className="text-amber-200 text-5xl font-black opacity-20">EVT</span>
-                            )}
+                      {filteredEvents.map((event) => {
+                        const owned = isMyEvent(event);
 
-                            {/* Top Right: Iconic Glassmorphic Badge */}
-                            <div className="absolute top-3 right-3 z-10">
-                              {event.type === 'register' ? (
-                                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold tracking-wider uppercase shadow-md border border-emerald-400/40 bg-[#031428]/85 text-emerald-300 backdrop-blur-md">
-                                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-                                  <Ticket size={13} className="text-emerald-400 shrink-0" />
-                                  Register
-                                </span>
+                        return (
+                          <div
+                            key={event._id}
+                            onClick={() => navigate(`/events/${event._id}`)}
+                            className={`rounded-xl overflow-hidden shadow-sm hover:shadow-lg transition-all flex flex-col bg-white group cursor-pointer hover:-translate-y-0.5 ${
+                              owned
+                                ? 'border-2 border-[#031428]/20 ring-1 ring-amber-400/20'
+                                : 'border border-blue-100'
+                            }`}
+                          >
+                            {/* Banner Image */}
+                            <div className="h-36 bg-[#031428] flex items-center justify-center overflow-hidden relative">
+                              {event.poster_path ? (
+                                <img
+                                  src={getPosterUrl(event.poster_path)}
+                                  alt={event.title}
+                                  style={{ objectPosition: getPosterPosition(event.poster_path) }}
+                                  onError={(e) => { e.target.style.display = 'none'; }}
+                                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                                />
                               ) : (
-                                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold tracking-wider uppercase shadow-md border border-blue-400/40 bg-[#031428]/85 text-blue-300 backdrop-blur-md">
-                                  <span className="w-1.5 h-1.5 rounded-full bg-blue-400"></span>
-                                  Open
-                                </span>
+                                <span className="text-amber-200 text-5xl font-black opacity-20">EVT</span>
                               )}
-                            </div>
-                          </div>
 
-                          {/* Event Details */}
-                          <div className="p-5 flex flex-col gap-2.5 flex-1">
-                            <h3 className="text-base font-bold text-[#031428] group-hover:text-blue-700 transition-colors line-clamp-1">
-                              {event.title}
-                            </h3>
+                              {/* Top Left: Iconic Owner Pill */}
+                              {owned && (
+                                <div className="absolute top-3 left-3 z-10">
+                                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-black tracking-wider uppercase shadow-md border border-amber-400/50 bg-[#031428]/90 text-amber-300 backdrop-blur-md">
+                                    <Crown size={11} className="text-amber-400 shrink-0" />
+                                    <span>Your Event</span>
+                                  </span>
+                                </div>
+                              )}
 
-                            <div className="flex items-center gap-2 text-xs text-gray-500">
-                              <Calendar size={14} className="text-blue-600 shrink-0" />
-                              <span>{new Date(event.date).toLocaleDateString("en-US", { year: 'numeric', month: 'short', day: 'numeric' })}</span>
-                            </div>
-
-                            {event.location && (
-                              <div className="flex items-center gap-2 text-xs text-gray-500">
-                                <MapPin size={14} className="text-blue-600 shrink-0" />
-                                <span className="line-clamp-1">{event.location}</span>
+                              {/* Top Right: Iconic Glassmorphic Badge */}
+                              <div className="absolute top-3 right-3 z-10">
+                                {event.type === 'register' ? (
+                                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold tracking-wider uppercase shadow-md border border-emerald-400/40 bg-[#031428]/85 text-emerald-300 backdrop-blur-md">
+                                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                                    <Ticket size={13} className="text-emerald-400 shrink-0" />
+                                    Register
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold tracking-wider uppercase shadow-md border border-blue-400/40 bg-[#031428]/85 text-blue-300 backdrop-blur-md">
+                                    <span className="w-1.5 h-1.5 rounded-full bg-blue-400"></span>
+                                    Open
+                                  </span>
+                                )}
                               </div>
-                            )}
-
-                            <div className="flex items-center gap-2 text-xs text-gray-500">
-                              <Users size={14} className="text-blue-600 shrink-0" />
-                              <span>{event.participants?.length || 0} / {event.capacity} registered</span>
                             </div>
 
-                            <div className="mt-2 pt-2 border-t border-gray-100 flex justify-between items-center">
-                              <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                                event.status === 'Ongoing' ? 'bg-green-100 text-green-700' :
-                                event.status === 'completed' ? 'bg-gray-100 text-gray-600' :
-                                'bg-yellow-100 text-yellow-700'
-                              }`}>
-                                {event.status}
-                              </span>
-                              <span className="text-xs font-semibold text-blue-900 group-hover:translate-x-1 transition-transform flex items-center gap-1">
-                                View <ChevronRight size={14} />
-                              </span>
+                            {/* Event Details */}
+                            <div className="p-5 flex flex-col gap-2.5 flex-1">
+                              <div className="flex items-start justify-between gap-2">
+                                <h3 className="text-base font-bold text-[#031428] group-hover:text-blue-700 transition-colors line-clamp-1">
+                                  {event.title}
+                                </h3>
+                                {event.club_id && (
+                                  <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-600 shrink-0">
+                                    {event.club_id}
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="flex items-center gap-2 text-xs text-gray-500">
+                                <Calendar size={14} className="text-blue-600 shrink-0" />
+                                <span>{new Date(event.date).toLocaleDateString("en-US", { year: 'numeric', month: 'short', day: 'numeric' })}</span>
+                              </div>
+
+                              {event.location && (
+                                <div className="flex items-center gap-2 text-xs text-gray-500">
+                                  <MapPin size={14} className="text-blue-600 shrink-0" />
+                                  <span className="line-clamp-1">{event.location}</span>
+                                </div>
+                              )}
+
+                              <div className="flex items-center gap-2 text-xs text-gray-500">
+                                <Users size={14} className="text-blue-600 shrink-0" />
+                                <span>{event.participants?.length || 0} / {event.capacity} registered</span>
+                              </div>
+
+                              <div className="mt-auto pt-3 border-t border-gray-100 flex justify-between items-center gap-2">
+                                <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                                  event.status === 'Ongoing' ? 'bg-green-100 text-green-700' :
+                                  event.status === 'completed' ? 'bg-gray-100 text-gray-600' :
+                                  'bg-yellow-100 text-yellow-700'
+                                }`}>
+                                  {event.status}
+                                </span>
+
+                                <div className="flex items-center gap-2">
+                                  {owned && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        navigate(`/events/${event._id}/participants`);
+                                      }}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-blue-50 hover:bg-blue-100 text-[#031428] border border-blue-200/80 transition-colors cursor-pointer"
+                                      title="Open Attendee Roster & QR Scanner"
+                                    >
+                                      <Users size={12} className="text-blue-600" />
+                                      Roster
+                                    </button>
+                                  )}
+                                  <span className="text-xs font-semibold text-blue-900 group-hover:translate-x-1 transition-transform flex items-center gap-1">
+                                    {owned ? 'Manage' : 'View'} <ChevronRight size={14} />
+                                  </span>
+                                </div>
+                              </div>
                             </div>
                           </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
                 </div>
               )}
 
               {/* ========================================================
-                  TAB 2 CONTENT: ICONIC & CLEAN VIP EVENT PASSES
+                  TAB 3 CONTENT: ICONIC & CLEAN VIP EVENT PASSES
               ======================================================== */}
               {!loading && !error && activeTab === 'registrations' && (
                 <div>
