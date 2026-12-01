@@ -32,6 +32,7 @@ import {
 
 import TopNavbar from '../components/Dashboard/TopNavbar.jsx';
 import SideNavbar from '../components/Dashboard/SideNavbar.jsx';
+import UserAvatar from '../components/UserAvatar.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 
 const API_BASE_URL = 'http://localhost:4000';
@@ -69,6 +70,12 @@ const EventDetail = () => {
     address: '',
     academicYear: '1st Year',
   });
+
+  // Organizing Crew Application & Approved Committee State
+  const [participationRole, setParticipationRole] = useState('Normal Member');
+  const [crewTitle, setCrewTitle] = useState('');
+  const [committee, setCommittee] = useState([]);
+  const [loadingCommittee, setLoadingCommittee] = useState(true);
 
   // Admin Custom Question Builder Modal State
   const [showAdminBuilderModal, setShowAdminBuilderModal] = useState(false);
@@ -118,6 +125,31 @@ const EventDetail = () => {
     fetchEvent();
   }, [id]);
 
+  // Fetch approved Organizing Committee for this event (visible to all Club Members)
+  useEffect(() => {
+    const fetchCommittee = async () => {
+      if (!auth?.accessToken) {
+        setLoadingCommittee(false);
+        return;
+      }
+      try {
+        const res = await axios.get(
+          `http://localhost:4000/api/eventRegisters/event/${id}/committee`,
+          {
+            headers: { Authorization: `Bearer ${auth.accessToken}` },
+            withCredentials: true,
+          }
+        );
+        setCommittee(res.data.data || []);
+      } catch (err) {
+        console.error("Failed to load organizing committee:", err);
+      } finally {
+        setLoadingCommittee(false);
+      }
+    };
+    fetchCommittee();
+  }, [id, auth?.accessToken]);
+
   // Open registration modal pre-populated with current user details
   const handleOpenRegisterModal = () => {
     if (auth?.user) {
@@ -129,10 +161,12 @@ const EventDetail = () => {
         academicYear: auth.user.academicYear || '1st Year',
       }));
     }
+    setParticipationRole('Normal Member');
+    setCrewTitle('');
     setShowFormModal(true);
   };
 
-    // Direct File Download to Disk
+  // Direct File Download to Disk
   const handleDownloadTicket = (imageUrl, filename) => {
     toast.loading("Preparing ticket download...", { id: "dl-ticket" });
     const img = new Image();
@@ -144,7 +178,6 @@ const EventDetail = () => {
       const ctx = canvas.getContext("2d");
       ctx.drawImage(img, 0, 0);
 
-      // Convert to Base64 image data URL (forces direct download on all browsers)
       const dataUrl = canvas.toDataURL("image/png");
       const link = document.createElement("a");
       link.href = dataUrl;
@@ -211,7 +244,7 @@ const EventDetail = () => {
     setShowEditModal(true);
   };
 
-  // Student: Submit Registration with Preferences
+  // Student: Submit Registration with Role & Preferences
   const handleRegisterSubmit = async (e) => {
     e.preventDefault();
     setRegistering(true);
@@ -221,7 +254,9 @@ const EventDetail = () => {
         "http://localhost:4000/api/eventRegisters/register",
         { 
           event_id: event.event_id, 
-          addons: formAddons 
+          addons: formAddons,
+          participationRole,
+          crewTitle: participationRole === 'Organizing Crew' ? crewTitle : '',
         },
         { 
           headers: { Authorization: `Bearer ${auth?.accessToken}` },
@@ -230,9 +265,13 @@ const EventDetail = () => {
       );
 
       if (res.data.success) {
-        toast.success("Successfully registered for the event!");
+        toast.success(
+          participationRole === 'Organizing Crew'
+            ? "Registered! Your Organizing Crew application is pending Club Admin approval."
+            : "Successfully registered for the event!"
+        );
         setRegistered(true);
-        setTicket(res.data.ticket);
+        setTicket(res.data.ticket || res.data.data?.ticket_path);
         setShowFormModal(false);
       } else {
         toast.error(res.data.message || "Failed to register");
@@ -499,7 +538,11 @@ const EventDetail = () => {
                     <div className="mt-4 p-6 bg-green-50 border border-green-200 rounded-2xl text-center space-y-4">
                       <div>
                         <p className="text-green-800 font-extrabold text-xl">🎉 Successfully Registered!</p>
-                        <p className="text-xs text-gray-600 mt-1">Your digital pass is issued. Show this at the door.</p>
+                        <p className="text-xs text-gray-600 mt-1">
+                          {participationRole === 'Organizing Crew'
+                            ? "Your entrance pass is ready, and your Organizing Crew application has been sent for Club Admin approval."
+                            : "Your digital pass is issued. Show this at the door."}
+                        </p>
                       </div>
 
                       {ticket && (
@@ -522,6 +565,82 @@ const EventDetail = () => {
                       )}
                     </div>
                   )}
+
+                  {/* ========================================================
+                      🌟 APPROVED ORGANIZING COMMITTEE (VISIBLE TO ALL MEMBERS)
+                  ======================================================== */}
+                  <div className="pt-4 border-t border-slate-100 space-y-4">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-8 h-8 rounded-xl bg-[#031428] text-amber-400 flex items-center justify-center shadow-xs">
+                          <ShieldCheck size={16} />
+                        </div>
+                        <div>
+                          <h2 className="text-sm md:text-base font-extrabold text-[#031428]">
+                            Event Organizing Committee
+                          </h2>
+                          <p className="text-[11px] text-slate-500 font-medium">
+                            Official Club Admin-approved crew managing this event
+                          </p>
+                        </div>
+                      </div>
+
+                      <span className="px-3 py-1 rounded-full text-[11px] font-bold bg-blue-50 text-blue-900 border border-blue-200/80">
+                        {committee.length} {committee.length === 1 ? 'Member' : 'Members'}
+                      </span>
+                    </div>
+
+                    {loadingCommittee ? (
+                      <p className="text-xs text-slate-400 py-3">Loading organizing committee...</p>
+                    ) : committee.length === 0 ? (
+                      <div className="bg-slate-50/80 border border-slate-200/80 rounded-2xl p-5 text-center">
+                        <p className="text-xs font-semibold text-slate-500">
+                          No organizing committee members have been approved yet.
+                        </p>
+                        <p className="text-[11px] text-slate-400 mt-1">
+                          Apply as <strong className="text-[#031428]">Organizing Crew</strong> when registering to join the team!
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {committee.map((member) => {
+                          const fullName = `${member.user_id?.firstName || ''} ${member.user_id?.lastName || ''}`.trim() || 'Committee Member';
+                          return (
+                            <div
+                              key={member._id}
+                              className="flex items-center gap-3 p-3.5 rounded-2xl bg-slate-50/80 border border-slate-200/80 hover:border-blue-200 transition-colors"
+                            >
+                              <UserAvatar
+                                src={member.user_id?.profilePhoto}
+                                name={fullName}
+                                sizeClass="w-10 h-10"
+                                shapeClass="rounded-xl"
+                                fallbackClassName="bg-[#031428] text-amber-300 font-extrabold text-xs"
+                              />
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-1.5">
+                                  <p className="text-xs font-extrabold text-[#031428] truncate">
+                                    {fullName}
+                                  </p>
+                                  <CheckCircle2 size={13} className="text-blue-600 shrink-0" />
+                                </div>
+                                <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                                  <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold bg-[#031428] text-amber-300">
+                                    {member.crewTitle || 'Organizing Crew'}
+                                  </span>
+                                  {member.user_id?.academicYear && (
+                                    <span className="text-[10px] font-semibold text-slate-500">
+                                      • {member.user_id.academicYear}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
 
                 </div>
               </div>
@@ -578,6 +697,81 @@ const EventDetail = () => {
             {/* Modal Body */}
             <form onSubmit={handleRegisterSubmit} className="p-7 md:p-9 space-y-6 max-h-[72vh] overflow-y-auto">
               
+              {/* Section 0: Participation Role Selection */}
+              <div className="space-y-3">
+                <div className="flex items-center gap-2 text-xs font-black text-slate-400 uppercase tracking-wider pb-1 border-b border-slate-100">
+                  <ShieldCheck size={14} className="text-blue-600" />
+                  <span>Select Your Event Role *</span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {/* Normal Member Card */}
+                  <button
+                    type="button"
+                    onClick={() => setParticipationRole('Normal Member')}
+                    className={`text-left p-4 rounded-2xl border-2 transition-all cursor-pointer ${
+                      participationRole === 'Normal Member'
+                        ? 'border-[#031428] bg-blue-50/50 shadow-xs'
+                        : 'border-slate-200 bg-white hover:border-slate-300'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="text-xs font-extrabold text-[#031428]">Normal Member</span>
+                      <span className={`w-4 h-4 rounded-full border-2 flex items-center justify-center ${
+                        participationRole === 'Normal Member' ? 'border-[#031428]' : 'border-slate-300'
+                      }`}>
+                        {participationRole === 'Normal Member' && <span className="w-2 h-2 rounded-full bg-[#031428]" />}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-500 font-medium">
+                      Register as a regular attendee with an official entrance pass.
+                    </p>
+                  </button>
+
+                  {/* Organizing Crew Card */}
+                  <button
+                    type="button"
+                    onClick={() => setParticipationRole('Organizing Crew')}
+                    className={`text-left p-4 rounded-2xl border-2 transition-all cursor-pointer ${
+                      participationRole === 'Organizing Crew'
+                        ? 'border-[#031428] bg-blue-50/50 shadow-xs'
+                        : 'border-slate-200 bg-white hover:border-slate-300'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="text-xs font-extrabold text-[#031428]">Organizing Crew</span>
+                      <span className={`w-4 h-4 rounded-full border-2 flex items-center justify-center ${
+                        participationRole === 'Organizing Crew' ? 'border-[#031428]' : 'border-slate-300'
+                      }`}>
+                        {participationRole === 'Organizing Crew' && <span className="w-2 h-2 rounded-full bg-[#031428]" />}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-500 font-medium">
+                      Apply to join the Organizing Committee (requires Club Admin approval).
+                    </p>
+                  </button>
+                </div>
+
+                {/* Optional Crew Title Input when Organizing Crew is selected */}
+                {participationRole === 'Organizing Crew' && (
+                  <div className="bg-blue-50/60 border border-blue-200/80 rounded-2xl p-4 space-y-2">
+                    <label className="block text-[11px] font-black text-[#031428] uppercase tracking-wider">
+                      Preferred Crew Role / Title (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Logistics Team, Registration Desk, Media & Photography"
+                      value={crewTitle}
+                      onChange={(e) => setCrewTitle(e.target.value)}
+                      className="w-full bg-white border border-blue-200 rounded-xl px-4 py-2.5 text-xs md:text-sm text-slate-900 font-semibold focus:outline-none focus:border-[#031428] focus:ring-2 focus:ring-blue-900/10"
+                    />
+                    <p className="text-[11px] text-blue-900/80 font-medium">
+                      Note: Your application will stay <strong className="text-[#031428]">Pending</strong> until approved by the Club Admin.
+                    </p>
+                  </div>
+                )}
+              </div>
+
               {/* Section 1: Verified Student Profile */}
               <div className="space-y-4">
                 <div className="flex items-center justify-between pb-1 border-b border-slate-100">
@@ -725,7 +919,13 @@ const EventDetail = () => {
                     className="flex-1 inline-flex items-center justify-center gap-2.5 bg-gradient-to-r from-[#031428] via-[#092b52] to-[#031428] hover:bg-blue-900 text-white py-3.5 px-6 rounded-2xl text-xs md:text-sm font-extrabold uppercase tracking-wider shadow-lg shadow-blue-950/20 active:scale-[0.98] transition-all disabled:opacity-50 cursor-pointer"
                   >
                     <Ticket size={17} className="text-amber-400" />
-                    <span>{registering ? "Issuing Digital Pass..." : "Confirm & Issue Pass"}</span>
+                    <span>
+                      {registering
+                        ? "Issuing Digital Pass..."
+                        : participationRole === 'Organizing Crew'
+                        ? "Apply as Crew & Issue Pass"
+                        : "Confirm & Issue Pass"}
+                    </span>
                   </button>
                 </div>
 
@@ -740,14 +940,14 @@ const EventDetail = () => {
         </div>
       )}
 
-                 {/* ========================================================
+      {/* ========================================================
           2. ICONIC & EXECUTIVE EDIT EVENT DETAILS MODAL (THEME MATCHED)
       ======================================================== */}
       {showEditModal && (
         <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-md flex items-center justify-center p-4 md:p-6 overflow-y-auto">
           <div className="bg-white rounded-3xl max-w-2xl w-full overflow-hidden shadow-2xl border border-slate-100 my-8 animate-in fade-in zoom-in-95 duration-200">
             
-            {/* Executive Navy Hero Header (Matches Official Pass Modal) */}
+            {/* Executive Navy Hero Header */}
             <div className="bg-gradient-to-b from-[#061830] to-[#020d1c] text-white p-7 md:p-8 relative border-b border-white/10 overflow-hidden">
               <div className="absolute top-0 right-0 -mr-16 -mt-16 w-56 h-56 bg-blue-500/15 rounded-full blur-3xl pointer-events-none" />
 
@@ -1012,6 +1212,7 @@ const EventDetail = () => {
           </div>
         </div>
       )}
+
       {/* ========================================================
           3. CREATOR ADMIN QUESTION BUILDER MODAL (EXCLUSIVE)
       ======================================================== */}

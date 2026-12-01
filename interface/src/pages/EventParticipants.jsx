@@ -82,6 +82,7 @@ const EventParticipants = () => {
   const [participants, setParticipants] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedYearFilter, setSelectedYearFilter] = useState('All');
+  const [selectedRoleFilter, setSelectedRoleFilter] = useState('All');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [selectedTicketParticipant, setSelectedTicketParticipant] = useState(null);
@@ -166,7 +167,6 @@ const EventParticipants = () => {
         registration: res.data.registration,
       });
 
-      // Update local participants table in real-time
       setParticipants((prev) =>
         prev.map((p) => (p._id === res.data.registration._id ? res.data.registration : p))
       );
@@ -193,13 +193,12 @@ const EventParticipants = () => {
     setCameraError(null);
     setScannerActive(false);
 
-    // Clean up any existing scanner instance first
     if (window._activeQrScanner) {
       try {
         await window._activeQrScanner.stop();
         window._activeQrScanner.clear();
       } catch {
-        // Ignore scanner teardown errors when already stopped
+        // Ignore cleanup errors for unmounted scanners
       }
       window._activeQrScanner = null;
     }
@@ -216,7 +215,6 @@ const EventParticipants = () => {
         qrbox: { width: 250, height: 250 },
       };
 
-      // 1. Check for real camera devices
       let cameraId = null;
       try {
         const devices = await Html5Qrcode.getCameras();
@@ -224,7 +222,7 @@ const EventParticipants = () => {
           cameraId = devices[0].id;
         }
       } catch {
-        // Fallback to facingMode constraint when enumerateDevices is blocked
+        // Fallback to user-facing constraints when camera enumeration fails
       }
 
       if (cameraId) {
@@ -237,7 +235,6 @@ const EventParticipants = () => {
           () => {}
         );
       } else {
-        // Fallback to basic video stream for permission prompt
         await html5QrCode.start(
           { facingMode: "user" },
           config,
@@ -295,6 +292,26 @@ const EventParticipants = () => {
       );
     } catch {
       toast.error("Failed to update attendance");
+    }
+  };
+
+  // Club Admin: Approve or Reject Organizing Crew Member
+  const handleUpdateCrewStatus = async (regId, crewStatus) => {
+    try {
+      const res = await axios.patch(
+        `http://localhost:4000/api/eventRegisters/${regId}/crew-status`,
+        { crewStatus },
+        {
+          headers: { Authorization: `Bearer ${auth?.accessToken}` },
+          withCredentials: true,
+        }
+      );
+      toast.success(res.data.message);
+      setParticipants((prev) =>
+        prev.map((p) => (p._id === regId ? res.data.registration : p))
+      );
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Failed to update crew approval");
     }
   };
 
@@ -360,6 +377,10 @@ const EventParticipants = () => {
 
   const { data: chartData } = getChartData();
 
+  const pendingCrewCount = participants.filter(
+    (p) => p.participationRole === 'Organizing Crew' && p.crewStatus === 'pending'
+  ).length;
+
   // Filter participants
   const filteredParticipants = participants.filter((p) => {
     const fullName = `${p.user_id?.firstName || ''} ${p.user_id?.lastName || ''}`.toLowerCase();
@@ -371,20 +392,40 @@ const EventParticipants = () => {
     const attendeeYear = p.addons?.academicYear || p.user_id?.academicYear || '';
     const matchesYear = selectedYearFilter === 'All' || attendeeYear.toLowerCase() === selectedYearFilter.toLowerCase();
 
-    return matchesSearch && matchesYear;
+    const role = p.participationRole || 'Normal Member';
+    const matchesRole =
+      selectedRoleFilter === 'All' ||
+      (selectedRoleFilter === 'Pending Crew' && role === 'Organizing Crew' && p.crewStatus === 'pending') ||
+      (selectedRoleFilter === 'Organizing Crew' && role === 'Organizing Crew') ||
+      (selectedRoleFilter === 'Normal Member' && role === 'Normal Member');
+
+    return matchesSearch && matchesYear && matchesRole;
   });
 
   // Export CSV
   const handleExportCSV = () => {
     if (participants.length === 0) return toast.error("No participants to export!");
 
-    const headers = ["Reg ID", "First Name", "Last Name", "Email", "Academic Year", "Attendance", "Checked In Time", "Registered At"];
+    const headers = [
+      "Reg ID",
+      "First Name",
+      "Last Name",
+      "Email",
+      "Academic Year",
+      "Participation Role",
+      "Crew Status",
+      "Attendance",
+      "Checked In Time",
+      "Registered At",
+    ];
     const rows = participants.map((p) => [
       p.eventReg_id,
       p.user_id?.firstName || '',
       p.user_id?.lastName || '',
       p.user_id?.email || '',
       p.user_id?.academicYear || '',
+      p.participationRole || 'Normal Member',
+      p.participationRole === 'Organizing Crew' ? (p.crewStatus || 'pending') : 'N/A',
       p.checkedIn ? 'Checked In' : 'Pending',
       p.checkedInAt ? new Date(p.checkedInAt).toLocaleString() : 'N/A',
       new Date(p.createdAt).toLocaleString(),
@@ -474,11 +515,20 @@ const EventParticipants = () => {
             {/* Header Banner */}
             <div className="bg-white rounded-3xl border border-blue-100 p-6 md:p-8 shadow-sm flex flex-col md:flex-row justify-between items-start md:items-center gap-5">
               <div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
                   <span className="text-[11px] font-bold uppercase tracking-wider text-blue-900 bg-blue-50 px-3 py-1 rounded-full border border-blue-200">
                     Organizer Portal
                   </span>
                   <span className="text-xs text-gray-400 font-medium">• Private Roster</span>
+                  {pendingCrewCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedRoleFilter('Pending Crew')}
+                      className="text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-0.5 rounded-full cursor-pointer hover:bg-amber-100 transition-colors"
+                    >
+                      {pendingCrewCount} Pending Crew {pendingCrewCount === 1 ? 'Request' : 'Requests'}
+                    </button>
+                  )}
                 </div>
                 <h1 className="text-2xl md:text-3xl font-extrabold text-[#031428] mt-2">
                   {event?.title || "Event Attendee Management"}
@@ -637,43 +687,27 @@ const EventParticipants = () => {
 
                 {/* Table Command & Filter Bar */}
                 <div className="space-y-4">
-                  <div className="bg-white p-5 rounded-3xl border border-blue-100 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                    <div className="flex items-center gap-3.5">
-                      <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-[#031428] to-blue-700 text-white flex items-center justify-center shadow-md shadow-blue-900/15">
-                        <Users size={20} />
-                      </div>
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <h2 className="text-lg font-bold text-[#031428]">Attendee Master Registry</h2>
-                          <span className="inline-flex items-center gap-1 bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-full text-[10px] font-bold">
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                            Live Roster
-                          </span>
+                  <div className="bg-white p-5 rounded-3xl border border-blue-100 shadow-sm flex flex-col gap-4">
+                    <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                      <div className="flex items-center gap-3.5">
+                        <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-[#031428] to-blue-700 text-white flex items-center justify-center shadow-md shadow-blue-900/15">
+                          <Users size={20} />
                         </div>
-                        <p className="text-xs text-gray-500 font-medium">
-                          Showing <strong className="text-blue-950">{filteredParticipants.length}</strong> of {participants.length} registered attendees
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-                      <div className="flex bg-gray-50 p-1 rounded-xl border border-gray-200">
-                        {['All', '1st Year', '2nd Year', '3rd Year', '4th Year'].map((year) => (
-                          <button
-                            key={year}
-                            onClick={() => setSelectedYearFilter(year)}
-                            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                              selectedYearFilter === year
-                                ? 'bg-white text-blue-950 shadow-sm border border-gray-200/60'
-                                : 'text-gray-500 hover:text-gray-900'
-                            }`}
-                          >
-                            {year}
-                          </button>
-                        ))}
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <h2 className="text-lg font-bold text-[#031428]">Attendee Master Registry</h2>
+                            <span className="inline-flex items-center gap-1 bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-full text-[10px] font-bold">
+                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                              Live Roster
+                            </span>
+                          </div>
+                          <p className="text-xs text-gray-500 font-medium">
+                            Showing <strong className="text-blue-950">{filteredParticipants.length}</strong> of {participants.length} registered attendees
+                          </p>
+                        </div>
                       </div>
 
-                      <div className="relative w-full sm:w-64">
+                      <div className="relative w-full lg:w-72">
                         <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
                         <input
                           type="text"
@@ -692,6 +726,41 @@ const EventParticipants = () => {
                         )}
                       </div>
                     </div>
+
+                    <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center justify-between gap-3 pt-2 border-t border-gray-100">
+                      <div className="flex flex-wrap bg-gray-50 p-1 rounded-xl border border-gray-200">
+                        {['All', '1st Year', '2nd Year', '3rd Year', '4th Year'].map((year) => (
+                          <button
+                            key={year}
+                            onClick={() => setSelectedYearFilter(year)}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                              selectedYearFilter === year
+                                ? 'bg-white text-blue-950 shadow-sm border border-gray-200/60'
+                                : 'text-gray-500 hover:text-gray-900'
+                            }`}
+                          >
+                            {year}
+                          </button>
+                        ))}
+                      </div>
+
+                      {/* Role & Committee Filter Pills */}
+                      <div className="flex flex-wrap bg-blue-50/70 p-1 rounded-xl border border-blue-200/70">
+                        {['All', 'Pending Crew', 'Organizing Crew', 'Normal Member'].map((roleOpt) => (
+                          <button
+                            key={roleOpt}
+                            onClick={() => setSelectedRoleFilter(roleOpt)}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
+                              selectedRoleFilter === roleOpt
+                                ? 'bg-[#031428] text-amber-300 shadow-sm'
+                                : 'text-slate-600 hover:text-[#031428]'
+                            }`}
+                          >
+                            {roleOpt}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
                   </div>
 
                   {/* Main Table Card */}
@@ -703,8 +772,8 @@ const EventParticipants = () => {
                         </div>
                         <h3 className="text-base font-bold text-gray-800">No Attendees Found</h3>
                         <p className="text-xs text-gray-400 mt-1 max-w-sm mx-auto">
-                          {searchQuery || selectedYearFilter !== 'All'
-                            ? "No registered students matched your current search criteria."
+                          {searchQuery || selectedYearFilter !== 'All' || selectedRoleFilter !== 'All'
+                            ? "No registered students matched your current search or filter criteria."
                             : "No students have registered for this event yet."}
                         </p>
                       </div>
@@ -718,6 +787,7 @@ const EventParticipants = () => {
                               <th className="py-4 px-5">Pass ID</th>
                               <th className="py-4 px-5">Academic Year</th>
                               <th className="py-4 px-5">Preferences & Addons</th>
+                              <th className="py-4 px-5">Role & Committee</th>
                               <th className="py-4 px-5 text-center">Attendance</th>
                               <th className="py-4 px-5">Registered Date</th>
                               <th className="py-4 px-5 text-center">Entrance Pass</th>
@@ -819,6 +889,57 @@ const EventParticipants = () => {
                                       </div>
                                     ) : (
                                       <span className="text-gray-300 text-xs font-medium italic">—</span>
+                                    )}
+                                  </td>
+
+                                  {/* 🌟 Role & Organizing Crew Approval Cell */}
+                                  <td className="py-4 px-5 whitespace-nowrap">
+                                    {p.participationRole === 'Organizing Crew' ? (
+                                      <div className="space-y-1.5">
+                                        <div className="flex items-center gap-1.5">
+                                          <span className="px-2 py-0.5 rounded-md text-[10px] font-extrabold bg-[#031428] text-amber-300">
+                                            {p.crewTitle || 'Organizing Crew'}
+                                          </span>
+                                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                                            p.crewStatus === 'approved'
+                                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                              : p.crewStatus === 'rejected'
+                                              ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                              : 'bg-amber-50 text-amber-800 border-amber-200'
+                                          }`}>
+                                            {p.crewStatus === 'approved'
+                                              ? 'Approved'
+                                              : p.crewStatus === 'rejected'
+                                              ? 'Declined'
+                                              : 'Pending'}
+                                          </span>
+                                        </div>
+
+                                        <div className="flex items-center gap-1.5">
+                                          {p.crewStatus !== 'approved' && (
+                                            <button
+                                              type="button"
+                                              onClick={() => handleUpdateCrewStatus(p._id, 'approved')}
+                                              className="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-emerald-600 hover:bg-emerald-700 text-white transition-colors cursor-pointer"
+                                            >
+                                              ✓ Approve
+                                            </button>
+                                          )}
+                                          {p.crewStatus !== 'rejected' && (
+                                            <button
+                                              type="button"
+                                              onClick={() => handleUpdateCrewStatus(p._id, 'rejected')}
+                                              className="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 transition-colors cursor-pointer"
+                                            >
+                                              ✕ Reject
+                                            </button>
+                                          )}
+                                        </div>
+                                      </div>
+                                    ) : (
+                                      <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600 border border-slate-200">
+                                        Normal Member
+                                      </span>
                                     )}
                                   </td>
 
@@ -969,7 +1090,7 @@ const EventParticipants = () => {
                         </button>
                       </div>
 
-                                           {/* Live Camera Viewport */}
+                      {/* Live Camera Viewport */}
                       <div className="relative w-full rounded-2xl overflow-hidden border-2 border-slate-200 bg-slate-900 min-h-[280px] flex items-center justify-center">
                         <div id="reader" className="w-full h-full"></div>
                         
@@ -1003,42 +1124,42 @@ const EventParticipants = () => {
                       </div>
 
                       {/* Instant Anti-Duplicate Result Alert Card */}
-                  {scanResult && (
-                  <div className={`p-4 rounded-2xl border text-center space-y-1 animate-in zoom-in-95 duration-150 ${
-                     scanResult.status === 'APPROVED' 
-                      ? 'bg-emerald-50 border-emerald-300 text-emerald-900' 
-                      : scanResult.status === 'WRONG_EVENT'
-                      ? 'bg-amber-50 border-amber-300 text-amber-900'
-                      : 'bg-rose-50 border-rose-300 text-rose-900'
-                             }`}>
-                     <div className="text-base font-black flex items-center justify-center gap-2">
-                        {scanResult.status === 'APPROVED' && (
-                         <>
-                        <CheckCircle2 size={18} className="text-emerald-600" />
-                             <span>ACCESS GRANTED</span>
-                            </>
-                             )}
-                         {scanResult.status === 'WRONG_EVENT' && (
-                            <>
-                         <AlertCircle size={18} className="text-amber-600" />
-                         <span>WRONG EVENT TICKET</span>
-                          </>
-                          )}
-                           {scanResult.status !== 'APPROVED' && scanResult.status !== 'WRONG_EVENT' && (
-                             <>
-                           <ShieldAlert size={18} className="text-rose-600" />
-                          <span>ACCESS DENIED</span>
-                            </>
+                      {scanResult && (
+                        <div className={`p-4 rounded-2xl border text-center space-y-1 animate-in zoom-in-95 duration-150 ${
+                          scanResult.status === 'APPROVED' 
+                            ? 'bg-emerald-50 border-emerald-300 text-emerald-900' 
+                            : scanResult.status === 'WRONG_EVENT'
+                            ? 'bg-amber-50 border-amber-300 text-amber-900'
+                            : 'bg-rose-50 border-rose-300 text-rose-900'
+                        }`}>
+                          <div className="text-base font-black flex items-center justify-center gap-2">
+                            {scanResult.status === 'APPROVED' && (
+                              <>
+                                <CheckCircle2 size={18} className="text-emerald-600" />
+                                <span>ACCESS GRANTED</span>
+                              </>
                             )}
-                         </div>
-                         <p className="text-xs font-bold">{scanResult.message}</p>
+                            {scanResult.status === 'WRONG_EVENT' && (
+                              <>
+                                <AlertCircle size={18} className="text-amber-600" />
+                                <span>WRONG EVENT TICKET</span>
+                              </>
+                            )}
+                            {scanResult.status !== 'APPROVED' && scanResult.status !== 'WRONG_EVENT' && (
+                              <>
+                                <ShieldAlert size={18} className="text-rose-600" />
+                                <span>ACCESS DENIED</span>
+                              </>
+                            )}
+                          </div>
+                          <p className="text-xs font-bold">{scanResult.message}</p>
                           {scanResult.registration && (
-                         <p className="text-[11px] font-mono text-slate-500 pt-1">
-                           Pass ID: #{scanResult.registration.eventReg_id}
-                             </p>
-                                )}
-                            </div>
-                                 )}
+                            <p className="text-[11px] font-mono text-slate-500 pt-1">
+                              Pass ID: #{scanResult.registration.eventReg_id}
+                            </p>
+                          )}
+                        </div>
+                      )}
 
                       {/* Manual Input Fallback (for barcode scanners or manual typing) */}
                       <div className="pt-2 border-t border-slate-100">
