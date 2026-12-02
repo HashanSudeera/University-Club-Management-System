@@ -1,29 +1,59 @@
+
 import express from "express";
 
 import {
   getUserStats,
   getPendingClubRequests,
   getClubRequestDetails,
+  approveClubRequest,
+  rejectClubRequest,
 } from "../controllers/adminController.js";
 
-import { verifyToken, verifyRole } from "../middleware/authMiddleware.js";
+import {
+  verifyToken,
+  verifyRole
+} from "../middleware/authMiddleware.js";
 
 const router = express.Router();
 
-router.get("/user-stats", verifyToken, verifyRole("Uni Admin"), getUserStats);
+// User Statistics
+router.get(
+  "/user-stats",
+  verifyToken,
+  verifyRole("Uni Admin"),
+  getUserStats
+);
 
+// Get Pending Club Requests
 router.get(
   "/club-requests",
   verifyToken,
   verifyRole("Uni Admin"),
-  getPendingClubRequests,
+  getPendingClubRequests
 );
 
+// Get Single Club Request Details
 router.get(
   "/club-requests/:clubId",
   verifyToken,
   verifyRole("Uni Admin"),
-  getClubRequestDetails,
+  getClubRequestDetails
+);
+
+// Approve Club Request
+router.patch(
+  "/club-requests/:clubId/approve",
+  verifyToken,
+  verifyRole("Uni Admin"),
+  approveClubRequest
+);
+
+// Reject Club Request
+router.patch(
+  "/club-requests/:clubId/reject",
+  verifyToken,
+  verifyRole("Uni Admin"),
+  rejectClubRequest
 );
 
 export default router;
