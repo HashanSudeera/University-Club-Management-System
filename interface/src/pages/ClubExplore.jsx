@@ -115,7 +115,7 @@ const ClubExplore = () => {
                     </div>
                     
                     {/* Club Details Footer */}
-                    <div className="bg-[#031428] p-4 flex justify-between items-center min-h-[5rem]">
+                    <div className="bg-[#031428] p-4 flex justify-between items-center min-h-5rem">
                       <div className="pr-2">
                         <h3 className="text-white text-base md:text-lg font-bold leading-tight group-hover:text-[#f0c05a] transition-colors">
                           {club.name}
