@@ -1,19 +1,20 @@
 import express from "express";
 
-import { createClub } from "../controllers/clubController.js";
+import { createClub, resubmitClub } from "../controllers/clubController.js";
 
-import {
-  verifyToken,
-  verifyRole
-} from "../middleware/authMiddleware.js";
+import { verifyToken, verifyRole } from "../middleware/authMiddleware.js";
 
 const router = express.Router();
 
-router.post(
-  "/",
+// Create a new club
+router.post("/", verifyToken, verifyRole("Club Admin"), createClub);
+
+// Resubmit a rejected club
+router.patch(
+  "/:clubId/resubmit",
   verifyToken,
   verifyRole("Club Admin"),
-  createClub
+  resubmitClub,
 );
 
 export default router;
