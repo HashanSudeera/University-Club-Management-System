@@ -104,37 +104,43 @@ export const toUserProfileSubject = (targetUserId) =>
  *   2) add new announcement
  *   3) add new event
  */
+
 const grantExecutiveMembershipAbilities = (can, memberships = []) => {
   if (!Array.isArray(memberships)) return;
 
   for (const m of memberships) {
     if (!m) continue;
+
     const role = m.club_role;
+
     if (role !== "Treasure" && role !== "Secretary") continue;
 
     const rawClub = m.club_id;
+
     const clubMongoId =
       m.clubMongoId ||
       (rawClub && typeof rawClub === "object" ? rawClub._id : rawClub);
+
     const clubCustomId =
       m.clubCustomId ||
       (rawClub && typeof rawClub === "object" ? rawClub.club_id : undefined);
 
-    const mongoCond = clubMongoId ? { _id: String(clubMongoId) } : null;
-    const customCond = clubCustomId ? { club_id: clubCustomId } : null;
+    const mongoCond = clubMongoId
+      ? { _id: String(clubMongoId) }
+      : null;
 
-    // 1) Upload club post
+    const customCond = clubCustomId
+      ? { club_id: clubCustomId }
+      : null;
+
+    // Secretary and Treasure can upload club posts
     if (mongoCond) can("uploadPost", "Club", mongoCond);
     if (customCond) can("uploadPost", "Club", customCond);
 
-    // 2) Add new announcement
-    can("create", "Announcement");
-    if (mongoCond) can("createAnnouncement", "Club", mongoCond);
-    if (customCond) can("createAnnouncement", "Club", customCond);
-
-    // 3) Add new event (Secretary only)
+    // Secretary can create new events
     if (role === "Secretary") {
       can("create", "Event");
+
       if (mongoCond) can("createEvent", "Club", mongoCond);
       if (customCond) can("createEvent", "Club", customCond);
     }
@@ -254,20 +260,8 @@ export const defineAbilityFor = (user) => {
     return build();
   }
 
-  // Default: Club Member (+ any per-club Secretary / Treasure permissions)
-  can("read", "Club");
-  can("join", "Club", { status: "approved" });
-  can("leave", "Club");
-  can(["react", "comment"], "ClubPost");
-  if (userId) {
-    can("delete", "ClubComment", { userId });
-    can("cancel", "EventRegistration", { userId });
-    can(["read", "update"], "UserProfile", { userId });
-  }
-  can(["read", "register", "attend", "feedback", "volunteer"], "Event");
-  can("read", "Announcement");
-  can(["read", "viewMemberRank"], "Ranking");
-  can("read", "ClubMemberProfile");
+  
+
 
   grantExecutiveMembershipAbilities(can, user.memberships);
   return build();
