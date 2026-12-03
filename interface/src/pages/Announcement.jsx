@@ -318,10 +318,10 @@ const Announcements = () => {
   };
 
   const pageTitle = isUniversityAdmin
-    ? "Global Announcements"
+    ? "Announcements"
     : isClubAdmin
-      ? "Club Announcements"
-      : "University & Club Announcements";
+      ? "Announcements"
+      : "Announcements";
 
   return (
     <div className="min-h-screen bg-blue-50 font-sans flex flex-col">
