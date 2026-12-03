@@ -4,7 +4,8 @@ import express from "express";
 import {
   createGlobalAnnouncement,
   getGlobalAnnouncements,
-  updateGlobalAnnouncement
+  updateGlobalAnnouncement,
+  deleteGlobalAnnouncement
 } from "../controllers/universityadminController.js";
 
 import {
@@ -36,6 +37,14 @@ router.put(
   verifyToken,
   authorize("manage", "Announcement"),
   updateGlobalAnnouncement
+);
+
+// Delete published global announcement
+router.delete(
+  "/announcements/:id",
+  verifyToken,
+  authorize("manage", "Announcement"),
+  deleteGlobalAnnouncement
 );
 
 export default router;

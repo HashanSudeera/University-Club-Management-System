@@ -157,3 +157,42 @@ export const updateGlobalAnnouncement = async (req, res) => {
     });
   }
 };
+
+
+// DELETE PUBLISHED GLOBAL ANNOUNCEMENT
+export const deleteGlobalAnnouncement = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    const announcement = await Announcement.findOne({
+      announcement_id: id,
+      announcement_type: "global",
+      status: "published"
+    });
+
+    if (!announcement) {
+      return res.status(404).json({
+        success: false,
+        message: "Published global announcement not found."
+      });
+    }
+
+    await Announcement.deleteOne({
+      _id: announcement._id
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: "Global announcement deleted successfully."
+    });
+
+  } catch (error) {
+    console.error("Delete global announcement error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to delete global announcement."
+    });
+  }
+};
+
