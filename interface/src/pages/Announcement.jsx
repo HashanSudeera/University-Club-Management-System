@@ -311,6 +311,38 @@ const Announcements = () => {
     }
   };
 
+  
+  // Delete a published global announcement
+  const handleDelete = async (announcement) => {
+    const confirmed = window.confirm(
+      `Are you sure you want to delete "${announcement.title}"?`
+    );
+
+    if (!confirmed) return;
+
+    try {
+      setError("");
+
+      await axios.delete(
+        `${UNIVERSITY_API}/${announcement.announcement_id}`,
+        { headers: getHeaders() }
+      );
+
+      alert("Announcement deleted successfully!");
+
+      await fetchAnnouncements();
+
+    } catch (err) {
+      console.error("Delete announcement error:", err);
+
+      setError(
+        err.response?.data?.message ||
+        "Failed to delete announcement."
+      );
+    }
+  };
+
+
   const formatDate = (date) => {
     if (!date) return "Not available";
 
@@ -430,15 +462,32 @@ const Announcements = () => {
                         )}
                       </div>
 
-                      {/* Edit button: only for announcements this admin manages */}
-                      {announcement.canEdit && (
-                        <button
-                          onClick={() => handleEdit(announcement)}
-                          className="bg-blue-100 hover:bg-blue-200 text-blue-800 px-3 py-2 rounded-lg text-xs font-semibold transition-colors"
-                        >
-                          Edit
-                        </button>
-                      )}
+                      
+{/* Edit and Delete buttons */}
+<div className="flex items-center gap-2 shrink-0">
+
+  {announcement.canEdit && (
+    <button
+      onClick={() => handleEdit(announcement)}
+      className="bg-blue-100 hover:bg-blue-200 text-blue-800 px-3 py-2 rounded-lg text-xs font-semibold transition-colors"
+    >
+      Edit
+    </button>
+  )}
+
+  {isUniversityAdmin &&
+    announcement.announcement_type === "global" &&
+    announcement.status === "published" && (
+      <button
+        onClick={() => handleDelete(announcement)}
+        className="bg-red-100 hover:bg-red-200 text-red-700 px-3 py-2 rounded-lg text-xs font-semibold transition-colors"
+      >
+        Delete
+      </button>
+    )}
+
+</div>
+
                     </div>
                   ))
                 )}
@@ -578,6 +627,10 @@ const Announcements = () => {
       )}
     </div>
   );
+
+  
 };
+
+
 
 export default Announcements;
