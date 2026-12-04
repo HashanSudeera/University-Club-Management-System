@@ -284,6 +284,72 @@ export const publishAnnouncement = async (req, res) => {
 };
 
 
+export const deleteAnnouncement = async (req, res) => {
+  try {
+    const { announcementId } = req.params;
+
+    // Find the approved club managed by the logged-in admin
+    const club = await Club.findOne({
+      clubadmin_id: req.user.user_id,
+      status: "approved"
+    });
+
+    if (!club) {
+      return res.status(404).json({
+        success: false,
+        message: "No approved club found for this admin."
+      });
+    }
+
+    // Find an announcement belonging to this club
+    const announcement = await Announcement.findOne({
+      announcement_id: announcementId,
+      club_id: club.club_id
+    });
+
+    if (!announcement) {
+      return res.status(404).json({
+        success: false,
+        message: "Announcement not found or you are not authorized to delete it."
+      });
+    }
+
+    // Allow deletion only of published announcements
+    if (announcement.status !== "published") {
+      return res.status(400).json({
+        success: false,
+        message: "Only published announcements can be deleted."
+      });
+    }
+
+    // Delete the announcement
+    await Announcement.deleteOne({
+      _id: announcement._id
+    });
+
+    // Remove the announcement reference from the club
+    await Club.updateOne(
+      { _id: club._id },
+      { $pull: { announcement: announcement._id } }
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: "Published announcement deleted successfully."
+    });
+
+  } catch (error) {
+    console.error("Delete club announcement error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to delete announcement.",
+      error: error.message
+    });
+  }
+};
+
+
 export const getAdminAnnouncements = async (req, res) => {
   try {
     console.log("Logged-in Club Admin:", {

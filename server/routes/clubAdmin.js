@@ -6,6 +6,7 @@ import {
   createAnnouncement,
   updateAnnouncement,
   publishAnnouncement,
+  deleteAnnouncement,
   getAdminAnnouncements
 } from '../controllers/clubadminController.js';
 
@@ -15,7 +16,6 @@ import {
 } from '../middleware/authMiddleware.js';
 
 const router = express.Router();
-
 
 // Get all announcements
 router.get(
@@ -47,6 +47,14 @@ router.patch(
   verifyToken,
   authorize('manage', 'ClubManagementConsole'),
   publishAnnouncement
+);
+
+// Delete published announcement
+router.delete(
+  '/announcements/:announcementId',
+  verifyToken,
+  authorize('manage', 'ClubManagementConsole'),
+  deleteAnnouncement
 );
 
 // Get admin club dashboard

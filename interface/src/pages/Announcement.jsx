@@ -313,34 +313,39 @@ const Announcements = () => {
 
   
   // Delete a published global announcement
-  const handleDelete = async (announcement) => {
-    const confirmed = window.confirm(
-      `Are you sure you want to delete "${announcement.title}"?`
+  
+const handleDelete = async (announcement) => {
+  const confirmed = window.confirm(
+    `Are you sure you want to delete "${announcement.title}"?`
+  );
+
+  if (!confirmed) return;
+
+  try {
+    setError("");
+
+    const deleteAPI = isClubAdmin
+      ? CLUB_API
+      : UNIVERSITY_API;
+
+    await axios.delete(
+      `${deleteAPI}/${announcement.announcement_id}`,
+      { headers: getHeaders() }
     );
 
-    if (!confirmed) return;
+    alert("Announcement deleted successfully!");
 
-    try {
-      setError("");
+    await fetchAnnouncements();
 
-      await axios.delete(
-        `${UNIVERSITY_API}/${announcement.announcement_id}`,
-        { headers: getHeaders() }
-      );
+  } catch (err) {
+    console.error("Delete announcement error:", err);
 
-      alert("Announcement deleted successfully!");
-
-      await fetchAnnouncements();
-
-    } catch (err) {
-      console.error("Delete announcement error:", err);
-
-      setError(
-        err.response?.data?.message ||
-        "Failed to delete announcement."
-      );
-    }
-  };
+    setError(
+      err.response?.data?.message ||
+      "Failed to delete announcement."
+    );
+  }
+};
 
 
   const formatDate = (date) => {
@@ -463,6 +468,7 @@ const Announcements = () => {
                       </div>
 
                       
+
 {/* Edit and Delete buttons */}
 <div className="flex items-center gap-2 shrink-0">
 
@@ -475,8 +481,7 @@ const Announcements = () => {
     </button>
   )}
 
-  {isUniversityAdmin &&
-    announcement.announcement_type === "global" &&
+  {announcement.canEdit &&
     announcement.status === "published" && (
       <button
         onClick={() => handleDelete(announcement)}
@@ -487,6 +492,7 @@ const Announcements = () => {
     )}
 
 </div>
+
 
                     </div>
                   ))
