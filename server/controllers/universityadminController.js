@@ -1,4 +1,6 @@
 import Announcement from "../models/Announcement.js";
+import AnnouncementRead from "../models/AnnouncementRead.js";
+import Club from "../models/ClubPage.js";
 import getNextSequence from "../utils/generateId.js";
 
 
@@ -79,21 +81,20 @@ export const getGlobalAnnouncements = async (req, res) => {
 };
 
 
-// UPDATE GLOBAL ANNOUNCEMENT
+// UPDATE ANNOUNCEMENT (GLOBAL OR CLUB) AS UNI ADMIN
 export const updateGlobalAnnouncement = async (req, res) => {
   try {
     const { id } = req.params;
     const { title, description, category, status } = req.body;
 
     const announcement = await Announcement.findOne({
-      announcement_id: id,
-      announcement_type: "global"
+      announcement_id: id
     });
 
     if (!announcement) {
       return res.status(404).json({
         success: false,
-        message: "Global announcement not found."
+        message: "Announcement not found."
       });
     }
 
@@ -144,54 +145,61 @@ export const updateGlobalAnnouncement = async (req, res) => {
 
     return res.status(200).json({
       success: true,
-      message: "Global announcement updated successfully.",
+      message: "Announcement updated successfully.",
       announcement
     });
 
   } catch (error) {
-    console.error("Update global announcement error:", error);
+    console.error("Update announcement error:", error);
 
     return res.status(500).json({
       success: false,
-      message: "Failed to update global announcement."
+      message: "Failed to update announcement."
     });
   }
 };
 
 
-// DELETE PUBLISHED GLOBAL ANNOUNCEMENT
+// DELETE ANNOUNCEMENT (GLOBAL OR CLUB) AS UNI ADMIN
 export const deleteGlobalAnnouncement = async (req, res) => {
   try {
     const { id } = req.params;
 
     const announcement = await Announcement.findOne({
-      announcement_id: id,
-      announcement_type: "global",
-      status: "published"
+      announcement_id: id
     });
 
     if (!announcement) {
       return res.status(404).json({
         success: false,
-        message: "Published global announcement not found."
+        message: "Announcement not found."
       });
     }
 
-    await Announcement.deleteOne({
-      _id: announcement._id
-    });
+    await Promise.all([
+      AnnouncementRead.deleteMany({ announcement: announcement._id }),
+      Announcement.deleteOne({ _id: announcement._id }),
+      ...(announcement.club_id
+        ? [
+            Club.updateOne(
+              { club_id: announcement.club_id },
+              { $pull: { announcement: announcement._id } }
+            )
+          ]
+        : [])
+    ]);
 
     return res.status(200).json({
       success: true,
-      message: "Global announcement deleted successfully."
+      message: "Announcement deleted successfully."
     });
 
   } catch (error) {
-    console.error("Delete global announcement error:", error);
+    console.error("Delete announcement error:", error);
 
     return res.status(500).json({
       success: false,
-      message: "Failed to delete global announcement."
+      message: "Failed to delete announcement."
     });
   }
 };

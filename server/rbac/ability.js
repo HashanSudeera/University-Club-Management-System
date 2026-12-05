@@ -87,6 +87,22 @@ export const toEventRegistrationSubject = (registration, event) => {
 };
 
 /**
+ * Wrap an Announcement document/object into a normalized CASL subject
+ * so type, club ownership, and read-tracking permissions evaluate uniformly.
+ */
+export const toAnnouncementSubject = (announcement) => {
+  if (!announcement) return "Announcement";
+
+  return subject("Announcement", {
+    _id: announcement._id ? String(announcement._id) : undefined,
+    announcement_id: announcement.announcement_id,
+    announcement_type: announcement.announcement_type,
+    club_id: announcement.club_id || undefined,
+    status: announcement.status,
+  });
+};
+
+/**
  * Wrap a UserProfile target userId as a CASL subject so users can only view/edit
  * their own profile unless they have Uni Admin management access.
  */
@@ -190,6 +206,9 @@ export const defineAbilityFor = (user) => {
     cannot("register", "Event");
     cannot("viewMemberRank", "Ranking");
     cannot("viewOwnClubProgress", "Ranking");
+    cannot("manageClub", "Announcement");
+    cannot("createClub", "Announcement");
+    cannot("trackRead", "Announcement");
     return build();
   }
 
@@ -236,6 +255,10 @@ export const defineAbilityFor = (user) => {
         club_id: clubIdentifier,
       });
       can("cancel", "EventRegistration", { club_id: clubIdentifier });
+      can(["update", "delete", "publish"], "Announcement", {
+        announcement_type: "club",
+        club_id: clubIdentifier,
+      });
     }
 
     // Club Admins can join/participate in OTHER clubs as regular members or exec roles
@@ -252,7 +275,8 @@ export const defineAbilityFor = (user) => {
 
     can(["react", "comment"], "ClubPost");
     can(["create", "read", "register", "attend", "feedback", "volunteer"], "Event");
-    can(["create", "read"], "Announcement");
+    can(["create", "read", "manageClub", "createClub"], "Announcement");
+    can("trackRead", "Announcement", { announcement_type: "global" });
     can(["read", "viewOwnClubProgress", "viewMemberRank"], "Ranking");
     can("read", "ClubMemberProfile");
 
@@ -260,8 +284,20 @@ export const defineAbilityFor = (user) => {
     return build();
   }
 
-  
-
+  // Default: Club Member (+ any per-club Secretary / Treasure permissions)
+  can("read", "Club");
+  can("join", "Club", { status: "approved" });
+  can("leave", "Club");
+  can(["react", "comment"], "ClubPost");
+  if (userId) {
+    can("delete", "ClubComment", { userId });
+    can("cancel", "EventRegistration", { userId });
+    can(["read", "update"], "UserProfile", { userId });
+  }
+  can(["read", "register", "attend", "feedback", "volunteer"], "Event");
+  can(["read", "trackRead"], "Announcement");
+  can(["read", "viewMemberRank"], "Ranking");
+  can("read", "ClubMemberProfile");
 
   grantExecutiveMembershipAbilities(can, user.memberships);
   return build();
