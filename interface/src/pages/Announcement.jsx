@@ -15,6 +15,9 @@ const CLUB_API =
 const VIEWER_API =
   "http://localhost:4000/api/announcements/my-clubs";
 
+const READ_API =
+  "http://localhost:4000/api/announcements";
+
 const Announcements = () => {
   const { auth, loading: authLoading } = useAuth();
 
@@ -25,8 +28,6 @@ const Announcements = () => {
   const isClubAdmin = role === "Club Admin";
   const isAdmin = isUniversityAdmin || isClubAdmin;
 
-  const API_URL = isClubAdmin ? CLUB_API : UNIVERSITY_API;
-
   const [announcementList, setAnnouncementList] = useState([]);
   const [isOpen, setIsOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
@@ -35,6 +36,9 @@ const Announcements = () => {
 
   const [editingId, setEditingId] = useState(null);
   const [editingStatus, setEditingStatus] = useState(null);
+
+  const [updatingReadId, setUpdatingReadId] = useState(null);
+  const [deletingId, setDeletingId] = useState(null);
 
   const [formData, setFormData] = useState({
     title: "",
@@ -46,7 +50,24 @@ const Announcements = () => {
     Authorization: `Bearer ${token}`,
   });
 
-  // Load announcements according to the logged-in user's role
+  // Count unread announcements.
+  // Club Admins count only global announcements.
+  // University Admins do not use Read/Unread.
+  const unreadCount = isUniversityAdmin
+    ? 0
+    : announcementList.filter((announcement) => {
+        const canTrackReadStatus =
+          !isClubAdmin ||
+          announcement.announcement_type === "global";
+
+        return (
+          canTrackReadStatus &&
+          announcement.status === "published" &&
+          !announcement.isRead
+        );
+      }).length;
+
+  // LOAD ANNOUNCEMENTS
   const fetchAnnouncements = async () => {
     if (!token || !role) return;
 
@@ -54,29 +75,35 @@ const Announcements = () => {
       setIsLoading(true);
       setError("");
 
-      // University Admin: load global announcements, including drafts
+      // UNIVERSITY ADMIN
       if (isUniversityAdmin) {
         const response = await axios.get(UNIVERSITY_API, {
           headers: getHeaders(),
         });
 
-        const announcements = (
-          response.data.announcements || []
-        ).map((announcement) => ({
-          ...announcement,
-          canEdit: true,
-        }));
+        const announcements =
+          (response.data.announcements || []).map(
+            (announcement) => ({
+              ...announcement,
+              canEdit: true,
+              canDelete: true,
+            })
+          );
 
         setAnnouncementList(announcements);
       }
 
-      // Club Admin: load own club announcements and published announcements
-      // from the viewer endpoint.
+      // CLUB ADMIN
       else if (isClubAdmin) {
-        const [clubResponse, viewerResponse] = await Promise.all([
-          axios.get(CLUB_API, { headers: getHeaders() }),
-          axios.get(VIEWER_API, { headers: getHeaders() }),
-        ]);
+        const [clubResponse, viewerResponse] =
+          await Promise.all([
+            axios.get(CLUB_API, {
+              headers: getHeaders(),
+            }),
+            axios.get(VIEWER_API, {
+              headers: getHeaders(),
+            }),
+          ]);
 
         const ownClubAnnouncements =
           clubResponse.data.announcements || [];
@@ -84,22 +111,36 @@ const Announcements = () => {
         const viewerAnnouncements =
           viewerResponse.data.announcements || [];
 
-        // Viewer announcements are read-only for Club Admins.
         const announcementMap = new Map();
 
+        // Viewer announcements contain read status.
         viewerAnnouncements.forEach((announcement) => {
-          announcementMap.set(announcement.announcement_id, {
-            ...announcement,
-            canEdit: false,
-          });
+          announcementMap.set(
+            announcement.announcement_id,
+            {
+              ...announcement,
+              canEdit: false,
+              canDelete: false,
+            }
+          );
         });
 
-        // Own club announcements can be edited by this Club Admin.
+        // Own club announcements can be edited and deleted.
         ownClubAnnouncements.forEach((announcement) => {
-          announcementMap.set(announcement.announcement_id, {
-            ...announcement,
-            canEdit: true,
-          });
+          const existing = announcementMap.get(
+            announcement.announcement_id
+          );
+
+          announcementMap.set(
+            announcement.announcement_id,
+            {
+              ...announcement,
+              isRead: existing?.isRead ?? false,
+              readAt: existing?.readAt ?? null,
+              canEdit: true,
+              canDelete: true,
+            }
+          );
         });
 
         const combinedAnnouncements = Array.from(
@@ -119,18 +160,20 @@ const Announcements = () => {
         setAnnouncementList(combinedAnnouncements);
       }
 
-      // Students and ordinary club members: published announcements only.
+      // CLUB MEMBERS / STUDENTS
       else {
         const response = await axios.get(VIEWER_API, {
           headers: getHeaders(),
         });
 
-        const announcements = (
-          response.data.announcements || []
-        ).map((announcement) => ({
-          ...announcement,
-          canEdit: false,
-        }));
+        const announcements =
+          (response.data.announcements || []).map(
+            (announcement) => ({
+              ...announcement,
+              canEdit: false,
+              canDelete: false,
+            })
+          );
 
         setAnnouncementList(announcements);
       }
@@ -166,7 +209,67 @@ const Announcements = () => {
     fetchAnnouncements();
   }, [token, authLoading, role]);
 
-  // Open empty form for creating an announcement
+  // MARK ANNOUNCEMENT AS READ OR UNREAD
+  const handleReadStatus = async (announcement) => {
+    if (
+      isUniversityAdmin ||
+      (isClubAdmin &&
+        announcement.announcement_type !== "global") ||
+      updatingReadId
+    ) {
+      return;
+    }
+
+    if (announcement.status !== "published") return;
+
+    const currentlyRead = Boolean(announcement.isRead);
+
+    try {
+      setUpdatingReadId(announcement.announcement_id);
+      setError("");
+
+      if (currentlyRead) {
+        await axios.delete(
+          `${READ_API}/${announcement.announcement_id}/read`,
+          {
+            headers: getHeaders(),
+          }
+        );
+      } else {
+        await axios.put(
+          `${READ_API}/${announcement.announcement_id}/read`,
+          {},
+          {
+            headers: getHeaders(),
+          }
+        );
+      }
+
+      setAnnouncementList((previous) =>
+        previous.map((item) =>
+          item.announcement_id ===
+          announcement.announcement_id
+            ? {
+                ...item,
+                isRead: !currentlyRead,
+                readAt: currentlyRead ? null : new Date(),
+              }
+            : item
+        )
+      );
+    } catch (err) {
+      console.error("Update read status error:", err);
+
+      setError(
+        err.response?.data?.message ||
+          "Failed to update announcement read status."
+      );
+    } finally {
+      setUpdatingReadId(null);
+    }
+  };
+
+  // OPEN CREATE FORM
   const openCreateModal = () => {
     setEditingId(null);
     setEditingStatus(null);
@@ -181,7 +284,7 @@ const Announcements = () => {
     setIsOpen(true);
   };
 
-  // Open form with existing announcement data
+  // OPEN EDIT FORM
   const handleEdit = (announcement) => {
     if (!announcement.canEdit) return;
 
@@ -198,7 +301,7 @@ const Announcements = () => {
     setIsOpen(true);
   };
 
-  // Handle form input changes
+  // HANDLE FORM INPUT
   const handleChange = (e) => {
     const { name, value } = e.target;
 
@@ -208,9 +311,12 @@ const Announcements = () => {
     }));
   };
 
-  // Create, update, or publish announcements
+  // CREATE, UPDATE OR PUBLISH
   const handleSubmit = async (status) => {
-    if (!formData.title.trim() || !formData.description.trim()) {
+    if (
+      !formData.title.trim() ||
+      !formData.description.trim()
+    ) {
       setError("Please enter both title and description.");
       return;
     }
@@ -225,9 +331,8 @@ const Announcements = () => {
         category: formData.category,
       };
 
+      // UNIVERSITY ADMIN
       if (isUniversityAdmin) {
-        // UNIVERSITY ADMIN: Global announcements
-
         const universityPayload = {
           ...payload,
           status,
@@ -237,26 +342,33 @@ const Announcements = () => {
           await axios.put(
             `${UNIVERSITY_API}/${editingId}`,
             universityPayload,
-            { headers: getHeaders() }
+            {
+              headers: getHeaders(),
+            }
           );
         } else {
           await axios.post(
             UNIVERSITY_API,
             universityPayload,
-            { headers: getHeaders() }
+            {
+              headers: getHeaders(),
+            }
           );
         }
-      } else if (isClubAdmin) {
-        // CLUB ADMIN: Own club announcements
+      }
 
+      // CLUB ADMIN
+      else if (isClubAdmin) {
         if (editingId) {
           await axios.put(
             `${CLUB_API}/${editingId}`,
             payload,
-            { headers: getHeaders() }
+            {
+              headers: getHeaders(),
+            }
           );
 
-          // Publish only if the announcement is still a draft.
+          // Publish if the announcement was a draft.
           if (
             status === "published" &&
             editingStatus !== "published"
@@ -264,17 +376,20 @@ const Announcements = () => {
             await axios.patch(
               `${CLUB_API}/${editingId}/publish`,
               {},
-              { headers: getHeaders() }
+              {
+                headers: getHeaders(),
+              }
             );
           }
         } else {
           const response = await axios.post(
             CLUB_API,
             payload,
-            { headers: getHeaders() }
+            {
+              headers: getHeaders(),
+            }
           );
 
-          // If Publish was selected, publish the newly created announcement.
           if (status === "published") {
             const newAnnouncementId =
               response.data.data.announcement_id;
@@ -282,7 +397,9 @@ const Announcements = () => {
             await axios.patch(
               `${CLUB_API}/${newAnnouncementId}/publish`,
               {},
-              { headers: getHeaders() }
+              {
+                headers: getHeaders(),
+              }
             );
           }
         }
@@ -311,54 +428,57 @@ const Announcements = () => {
     }
   };
 
-  
-  // Delete a published global announcement
-  
-const handleDelete = async (announcement) => {
-  const confirmed = window.confirm(
-    `Are you sure you want to delete "${announcement.title}"?`
-  );
+  // DELETE ANNOUNCEMENT
+  const handleDelete = async (announcement) => {
+    if (!announcement.canDelete) return;
 
-  if (!confirmed) return;
+    if (announcement.status !== "published") return;
 
-  try {
-    setError("");
-
-    const deleteAPI = isClubAdmin
-      ? CLUB_API
-      : UNIVERSITY_API;
-
-    await axios.delete(
-      `${deleteAPI}/${announcement.announcement_id}`,
-      { headers: getHeaders() }
+    const confirmed = window.confirm(
+      `Are you sure you want to delete "${announcement.title}"?`
     );
 
-    alert("Announcement deleted successfully!");
+    if (!confirmed) return;
 
-    await fetchAnnouncements();
+    try {
+      setDeletingId(announcement.announcement_id);
+      setError("");
 
-  } catch (err) {
-    console.error("Delete announcement error:", err);
+      // Select the correct API according to the role.
+      const deleteAPI = isUniversityAdmin
+        ? UNIVERSITY_API
+        : CLUB_API;
 
-    setError(
-      err.response?.data?.message ||
-      "Failed to delete announcement."
-    );
-  }
-};
+      await axios.delete(
+        `${deleteAPI}/${announcement.announcement_id}`,
+        {
+          headers: getHeaders(),
+        }
+      );
 
+      alert("Announcement deleted successfully!");
 
+      await fetchAnnouncements();
+    } catch (err) {
+      console.error("Delete announcement error:", err);
+
+      setError(
+        err.response?.data?.message ||
+          "Failed to delete announcement."
+      );
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  // FORMAT DATE
   const formatDate = (date) => {
     if (!date) return "Not available";
 
     return new Date(date).toLocaleString();
   };
 
-  const pageTitle = isUniversityAdmin
-    ? "Announcements"
-    : isClubAdmin
-      ? "Announcements"
-      : "Announcements";
+  const pageTitle = "Announcements";
 
   return (
     <div className="min-h-screen bg-blue-50 font-sans flex flex-col">
@@ -371,11 +491,22 @@ const handleDelete = async (announcement) => {
           <div className="max-w-6xl mx-auto">
             <div className="bg-blue-50/60 border border-blue-200/80 rounded-2xl p-4 md:p-6 lg:p-8 shadow-sm space-y-6">
 
-              {/* Header */}
+              {/* HEADER */}
               <div className="flex justify-between items-center border-b-2 border-blue-900 pb-3">
-                <h1 className="text-2xl md:text-3xl font-bold text-blue-950">
-                  {pageTitle}
-                </h1>
+                <div>
+                  <h1 className="text-2xl md:text-3xl font-bold text-blue-950">
+                    {pageTitle}
+                  </h1>
+
+                  {!isUniversityAdmin && (
+                    <p className="text-sm text-gray-600 mt-2">
+                      Unread announcements:{" "}
+                      <span className="font-bold text-red-600">
+                        {unreadCount}
+                      </span>
+                    </p>
+                  )}
+                </div>
 
                 {isAdmin && (
                   <button
@@ -387,14 +518,14 @@ const handleDelete = async (announcement) => {
                 )}
               </div>
 
-              {/* Error message */}
+              {/* ERROR MESSAGE */}
               {error && !isOpen && (
                 <div className="bg-red-100 text-red-700 border border-red-200 rounded-lg p-3 text-sm">
                   {error}
                 </div>
               )}
 
-              {/* Announcements List */}
+              {/* ANNOUNCEMENTS LIST */}
               <div className="flex flex-col gap-4 pt-2">
                 {isLoading ? (
                   <p className="text-center text-gray-500 py-8">
@@ -413,89 +544,150 @@ const handleDelete = async (announcement) => {
                     )}
                   </div>
                 ) : (
-                  announcementList.map((announcement) => (
-                    <div
-                      key={announcement.announcement_id}
-                      className="bg-white border border-blue-100 rounded-xl p-5 flex items-start gap-4 hover:shadow-md transition-shadow relative group"
-                    >
-                      {/* Icon */}
-                      <div className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0 text-xl shadow-sm bg-amber-500/20 text-amber-600">
-                        📢
-                      </div>
+                  announcementList.map((announcement) => {
+                    const showReadStatus =
+                      !isUniversityAdmin &&
+                      announcement.status === "published" &&
+                      (!isClubAdmin ||
+                        announcement.announcement_type === "global");
 
-                      {/* Announcement details */}
-                      <div className="flex-1 pr-4">
-                        <h2 className="text-sm md:text-base font-bold text-[#031428] leading-tight">
-                          {announcement.title}
-                        </h2>
+                    const showDelete =
+                      announcement.canDelete &&
+                      announcement.status === "published" &&
+                      (
+                        (isUniversityAdmin &&
+                          announcement.announcement_type === "global") ||
+                        (isClubAdmin &&
+                          announcement.announcement_type === "club")
+                      );
 
-                        <p className="text-gray-600 text-xs sm:text-sm mt-1.5 leading-relaxed max-w-3xl">
-                          {announcement.description}
-                        </p>
-
-                        {/* Announcement category and source */}
-                        <div className="flex flex-wrap items-center gap-2 mt-3">
-                          <span className="bg-[#f1f5f9] border border-gray-200 text-gray-700 px-3 py-1 rounded text-xs font-bold">
-                            {announcement.category || "General"}
-                          </span>
-
-                          <span className="bg-blue-100 text-blue-700 px-3 py-1 rounded text-xs font-bold">
-                            {announcement.announcement_type === "global"
-                              ? "University"
-                              : announcement.club_name || "Club"}
-                          </span>
-
-                          <span
-                            className={`px-3 py-1 rounded text-xs font-bold ${
-                              announcement.status === "published"
-                                ? "bg-green-100 text-green-700"
-                                : "bg-yellow-100 text-yellow-700"
-                            }`}
-                          >
-                            {announcement.status}
-                          </span>
+                    return (
+                      <div
+                        key={announcement.announcement_id}
+                        className="bg-white border border-blue-100 rounded-xl p-5 flex items-start gap-4 hover:shadow-md transition-shadow relative group"
+                      >
+                        {/* ICON */}
+                        <div className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0 text-xl shadow-sm bg-amber-500/20 text-amber-600">
+                          📢
                         </div>
 
-                        <p className="text-xs text-gray-400 mt-3">
-                          Created: {formatDate(announcement.createdAt)}
-                        </p>
+                        {/* ANNOUNCEMENT DETAILS */}
+                        <div className="flex-1 pr-4">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h2 className="text-sm md:text-base font-bold text-[#031428] leading-tight">
+                              {announcement.title}
+                            </h2>
 
-                        {announcement.status === "published" && (
-                          <p className="text-xs text-gray-400 mt-1">
-                            Published: {formatDate(announcement.publishedAt)}
+                            {/* READ / UNREAD BADGE */}
+                            {showReadStatus && (
+                              <span
+                                className={`px-2.5 py-1 rounded-full text-xs font-bold ${
+                                  announcement.isRead
+                                    ? "bg-green-100 text-green-700"
+                                    : "bg-red-100 text-red-700"
+                                }`}
+                              >
+                                {announcement.isRead
+                                  ? "Read"
+                                  : "Unread"}
+                              </span>
+                            )}
+                          </div>
+
+                          <p className="text-gray-600 text-xs sm:text-sm mt-1.5 leading-relaxed max-w-3xl">
+                            {announcement.description}
                           </p>
-                        )}
+
+                          {/* CATEGORY AND SOURCE */}
+                          <div className="flex flex-wrap items-center gap-2 mt-3">
+                            <span className="bg-[#f1f5f9] border border-gray-200 text-gray-700 px-3 py-1 rounded text-xs font-bold">
+                              {announcement.category || "General"}
+                            </span>
+
+                            <span className="bg-blue-100 text-blue-700 px-3 py-1 rounded text-xs font-bold">
+                              {announcement.announcement_type === "global"
+                                ? "University"
+                                : announcement.club_name || "Club"}
+                            </span>
+
+                            <span
+                              className={`px-3 py-1 rounded text-xs font-bold ${
+                                announcement.status === "published"
+                                  ? "bg-green-100 text-green-700"
+                                  : "bg-yellow-100 text-yellow-700"
+                              }`}
+                            >
+                              {announcement.status}
+                            </span>
+                          </div>
+
+                          <p className="text-xs text-gray-400 mt-3">
+                            Created: {formatDate(announcement.createdAt)}
+                          </p>
+
+                          {announcement.status === "published" && (
+                            <p className="text-xs text-gray-400 mt-1">
+                              Published: {formatDate(announcement.publishedAt)}
+                            </p>
+                          )}
+
+                          {/* READ / UNREAD BUTTON */}
+                          {showReadStatus && (
+                            <button
+                              type="button"
+                              disabled={
+                                updatingReadId ===
+                                announcement.announcement_id
+                              }
+                              onClick={() =>
+                                handleReadStatus(announcement)
+                              }
+                              className={`mt-4 px-4 py-2 rounded-lg text-xs font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
+                                announcement.isRead
+                                  ? "bg-gray-100 hover:bg-gray-200 text-gray-700"
+                                  : "bg-blue-100 hover:bg-blue-200 text-blue-800"
+                              }`}
+                            >
+                              {updatingReadId ===
+                              announcement.announcement_id
+                                ? "Updating..."
+                                : announcement.isRead
+                                  ? "Mark as Unread"
+                                  : "Mark as Read"}
+                            </button>
+                          )}
+                        </div>
+
+                        {/* EDIT AND DELETE BUTTONS */}
+                        <div className="flex items-center gap-2 shrink-0">
+                          {announcement.canEdit && (
+                            <button
+                              onClick={() => handleEdit(announcement)}
+                              className="bg-blue-100 hover:bg-blue-200 text-blue-800 px-3 py-2 rounded-lg text-xs font-semibold transition-colors"
+                            >
+                              Edit
+                            </button>
+                          )}
+
+                          {showDelete && (
+                            <button
+                              onClick={() => handleDelete(announcement)}
+                              disabled={
+                                deletingId ===
+                                announcement.announcement_id
+                              }
+                              className="bg-red-100 hover:bg-red-200 text-red-700 px-3 py-2 rounded-lg text-xs font-semibold transition-colors disabled:opacity-50"
+                            >
+                              {deletingId ===
+                              announcement.announcement_id
+                                ? "Deleting..."
+                                : "Delete"}
+                            </button>
+                          )}
+                        </div>
                       </div>
-
-                      
-
-{/* Edit and Delete buttons */}
-<div className="flex items-center gap-2 shrink-0">
-
-  {announcement.canEdit && (
-    <button
-      onClick={() => handleEdit(announcement)}
-      className="bg-blue-100 hover:bg-blue-200 text-blue-800 px-3 py-2 rounded-lg text-xs font-semibold transition-colors"
-    >
-      Edit
-    </button>
-  )}
-
-  {announcement.canEdit &&
-    announcement.status === "published" && (
-      <button
-        onClick={() => handleDelete(announcement)}
-        className="bg-red-100 hover:bg-red-200 text-red-700 px-3 py-2 rounded-lg text-xs font-semibold transition-colors"
-      >
-        Delete
-      </button>
-    )}
-
-</div>
-
-
-                    </div>
-                  ))
+                    );
+                  })
                 )}
               </div>
             </div>
@@ -503,12 +695,12 @@ const handleDelete = async (announcement) => {
         </main>
       </div>
 
-      {/* Create / Edit Modal */}
+      {/* CREATE / EDIT MODAL */}
       {isOpen && (
         <div className="fixed inset-0 bg-[#031428]/40 backdrop-blur-sm flex items-center justify-center z-50 p-4">
           <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg p-6 md:p-8 relative">
 
-            {/* Close button */}
+            {/* CLOSE BUTTON */}
             <button
               onClick={() => {
                 setIsOpen(false);
@@ -519,7 +711,7 @@ const handleDelete = async (announcement) => {
               ✕
             </button>
 
-            {/* Modal title */}
+            {/* MODAL TITLE */}
             <h2 className="text-xl md:text-2xl font-bold text-[#031428] mb-6">
               {editingId
                 ? "Edit Announcement"
@@ -530,7 +722,7 @@ const handleDelete = async (announcement) => {
 
             <div className="flex flex-col gap-5">
 
-              {/* Title */}
+              {/* TITLE */}
               <div className="flex flex-col gap-1.5">
                 <label className="text-xs font-bold text-gray-500 uppercase tracking-wider">
                   Title
@@ -546,7 +738,7 @@ const handleDelete = async (announcement) => {
                 />
               </div>
 
-              {/* Category */}
+              {/* CATEGORY */}
               <div className="flex flex-col gap-1.5">
                 <label className="text-xs font-bold text-gray-500 uppercase tracking-wider">
                   Category
@@ -567,7 +759,7 @@ const handleDelete = async (announcement) => {
                 </select>
               </div>
 
-              {/* Description */}
+              {/* DESCRIPTION */}
               <div className="flex flex-col gap-1.5">
                 <label className="text-xs font-bold text-gray-500 uppercase tracking-wider">
                   Content
@@ -583,14 +775,14 @@ const handleDelete = async (announcement) => {
                 />
               </div>
 
-              {/* Modal error */}
+              {/* MODAL ERROR */}
               {error && (
                 <div className="bg-red-100 text-red-700 border border-red-200 rounded-lg p-3 text-sm">
                   {error}
                 </div>
               )}
 
-              {/* Action buttons */}
+              {/* ACTION BUTTONS */}
               <div className="flex flex-col sm:flex-row gap-3 mt-2">
                 {isClubAdmin && editingStatus === "published" ? (
                   <button
@@ -633,10 +825,6 @@ const handleDelete = async (announcement) => {
       )}
     </div>
   );
-
-  
 };
-
-
 
 export default Announcements;
