@@ -123,3 +123,25 @@ export const resubmitClub = async (req, res) => {
     });
   }
 };
+
+// Get all approved clubs for Explore Page
+export const getExploreClubs = async (req, res) => {
+  try {
+    const clubs = await Club.find({ status: "approved" }).sort({
+      createdAt: -1,
+    });
+
+    return res.status(200).json({
+      success: true,
+      count: clubs.length,
+      data: clubs,
+    });
+  } catch (error) {
+    console.error("Error fetching explore clubs:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to retrieve clubs.",
+    });
+  }
+};
