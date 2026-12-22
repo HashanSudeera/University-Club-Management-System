@@ -315,6 +315,34 @@ const EventParticipants = () => {
     }
   };
 
+    // Direct File Download to Computer's Downloads Folder
+  const handleDownloadTicket = (imageUrl, filename) => {
+    toast.loading("Preparing ticket download...", { id: "dl-ticket" });
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = img.width;
+      canvas.height = img.height;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(img, 0, 0);
+
+      const dataUrl = canvas.toDataURL("image/png");
+      const link = document.createElement("a");
+      link.href = dataUrl;
+      link.download = filename || "Ticket-Pass.png";
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      toast.success("Pass saved to your Downloads folder!", { id: "dl-ticket" });
+    };
+    img.onerror = () => {
+      window.open(imageUrl, '_blank');
+      toast.dismiss("dl-ticket");
+    };
+    img.src = imageUrl;
+  };
+
   // Extract all available questions for analytics
   const availableQuestions = ['Academic Year'];
   if (event?.custom_fields) {
@@ -1047,16 +1075,20 @@ const EventParticipants = () => {
                           <p className="text-xs text-gray-500">{selectedTicketParticipant.user_id?.email}</p>
                         </div>
 
-                        {selectedTicketParticipant.ticket_path && (
-                          <a
-                            href={`http://localhost:4000${selectedTicketParticipant.ticket_path}`}
-                            download={`Ticket-${selectedTicketParticipant.eventReg_id}.png`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="mt-5 w-full inline-flex items-center justify-center gap-2 bg-[#031428] text-white py-2.5 rounded-xl text-xs font-bold hover:bg-blue-900 transition-all shadow-sm"
+                        
+                                                  {selectedTicketParticipant.ticket_path && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleDownloadTicket(
+                                `http://localhost:4000${selectedTicketParticipant.ticket_path}`,
+                                `Ticket-${selectedTicketParticipant.eventReg_id}.png`
+                              )
+                            }
+                            className="mt-5 w-full inline-flex items-center justify-center gap-2 bg-[#031428] text-white py-2.5 rounded-xl text-xs font-bold hover:bg-blue-900 transition-all shadow-sm active:scale-95 cursor-pointer"
                           >
-                            <Download size={14} /> Download Pass Image
-                          </a>
+                            <Download size={14} className="text-amber-400" /> Download Pass Image
+                          </button>
                         )}
                       </div>
 
