@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import toast from "react-hot-toast";
-import { Calendar, MapPin, Download, Trash2, Ticket, AlertCircle } from 'lucide-react';
+import { Calendar, MapPin, Download, Trash2, Ticket, AlertCircle ,ShieldCheck,Clock} from 'lucide-react';
 import TopNavbar from '../components/Dashboard/TopNavbar.jsx';
 import SideNavbar from '../components/Dashboard/SideNavbar.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -187,6 +187,36 @@ const MyRegistrations = () => {
                             </span>
                           )}
                         </div>
+                                                {/* 🌟 Organizing Crew Approval Status Banner */}
+                        {reg.participationRole === 'Organizing Crew' && (
+                          <div className={`inline-flex flex-wrap items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold border ${
+                            reg.crewStatus === 'approved'
+                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                              : reg.crewStatus === 'rejected'
+                              ? 'bg-rose-50 text-rose-700 border-rose-200'
+                              : 'bg-amber-50 text-amber-800 border-amber-200'
+                          }`}>
+                            {reg.crewStatus === 'approved' ? (
+                              <ShieldCheck size={14} className="text-emerald-600 shrink-0" />
+                            ) : reg.crewStatus === 'rejected' ? (
+                              <AlertCircle size={14} className="text-rose-600 shrink-0" />
+                            ) : (
+                              <Clock size={14} className="text-amber-600 shrink-0" />
+                            )}
+                            <span>
+                              {reg.crewStatus === 'approved'
+                                ? 'Organizing Committee: Approved'
+                                : reg.crewStatus === 'rejected'
+                                ? 'Organizing Crew: Declined (Attending as Member)'
+                                : 'Organizing Crew: Pending Admin Approval'}
+                            </span>
+                            {reg.crewTitle && (
+                              <span className="px-2 py-0.5 rounded-md text-[10px] font-extrabold bg-[#031428] text-amber-300">
+                                {reg.crewTitle}
+                              </span>
+                            )}
+                          </div>
+                        )}
 
                         {/* Date & Location */}
                         <div className="flex flex-wrap gap-4 text-xs text-gray-600">

@@ -730,9 +730,26 @@ const EventList = () => {
                                       • Issued to <strong className="text-slate-800">{auth?.user?.firstName || 'Student'}</strong>
                                     </span>
                                   </div>
-                                  <span className="text-xs font-bold text-slate-400 flex items-center gap-1">
-                                    <ShieldCheck size={14} className="text-emerald-500" /> Fast-Track QR Check-in
-                                  </span>
+                                                                    {reg.participationRole === 'Organizing Crew' ? (
+                                    <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-extrabold border ${
+                                      reg.crewStatus === 'approved'
+                                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                        : reg.crewStatus === 'rejected'
+                                        ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                        : 'bg-amber-50 text-amber-800 border-amber-200'
+                                    }`}>
+                                      <Crown size={12} />
+                                      {reg.crewStatus === 'approved'
+                                        ? `Crew Approved${reg.crewTitle ? ` • ${reg.crewTitle}` : ''}`
+                                        : reg.crewStatus === 'rejected'
+                                        ? 'Crew Request Declined'
+                                        : `Crew Pending${reg.crewTitle ? ` • ${reg.crewTitle}` : ''}`}
+                                    </span>
+                                  ) : (
+                                    <span className="text-xs font-bold text-slate-400 flex items-center gap-1">
+                                      <ShieldCheck size={14} className="text-emerald-500" /> Fast-Track QR Check-in
+                                    </span>
+                                  )}
                                 </div>
 
                                 <h3 
@@ -743,7 +760,7 @@ const EventList = () => {
                                 </h3>
                               </div>
 
-                              {/* 3-Column Logistics Metrics Grid */}
+                                                            {/* 3-Column Logistics Metrics Grid */}
                               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                                 <div className="flex items-center gap-3 bg-white border border-slate-200/90 rounded-2xl p-3.5 shadow-2xs">
                                   <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
@@ -774,14 +791,29 @@ const EventList = () => {
                                     <Clock size={18} />
                                   </div>
                                   <div className="overflow-hidden">
-                                    <span className="block text-[10px] uppercase font-black text-slate-400 tracking-wider">Access Tier</span>
-                                    <span className="block text-xs font-extrabold text-emerald-700 truncate">
-                                      Guaranteed Admission
+                                    <span className="block text-[10px] uppercase font-black text-slate-400 tracking-wider">
+                                      {reg.participationRole === 'Organizing Crew' ? 'Committee Status' : 'Access Tier'}
+                                    </span>
+                                    <span className={`block text-xs font-extrabold truncate ${
+                                      reg.participationRole === 'Organizing Crew'
+                                        ? reg.crewStatus === 'approved'
+                                          ? 'text-emerald-700'
+                                          : reg.crewStatus === 'rejected'
+                                          ? 'text-rose-600'
+                                          : 'text-amber-700'
+                                        : 'text-emerald-700'
+                                    }`}>
+                                      {reg.participationRole === 'Organizing Crew'
+                                        ? reg.crewStatus === 'approved'
+                                          ? 'Approved Committee'
+                                          : reg.crewStatus === 'rejected'
+                                          ? 'Attending as Member'
+                                          : 'Pending Approval'
+                                        : 'Guaranteed Admission'}
                                     </span>
                                   </div>
                                 </div>
                               </div>
-
                               {/* Student Addons/Preferences */}
                               {reg.addons && Object.keys(reg.addons).length > 0 && (
                                 <div className="flex flex-wrap items-center gap-2 pt-1">
