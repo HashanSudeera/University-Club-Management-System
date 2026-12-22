@@ -27,11 +27,14 @@ import {
   Camera,
   Image as ImageIcon,
   CheckCircle2,
-  Clock
+  Clock,
+  AlertCircle,
+  Lock
 } from 'lucide-react';
 
 import TopNavbar from '../components/Dashboard/TopNavbar.jsx';
 import SideNavbar from '../components/Dashboard/SideNavbar.jsx';
+import UserAvatar from '../components/UserAvatar.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 
 const API_BASE_URL = 'http://localhost:4000';
@@ -59,6 +62,8 @@ const EventDetail = () => {
   const [registering, setRegistering] = useState(false);
   const [registered, setRegistered] = useState(false);
   const [ticket, setTicket] = useState(null);
+  const [myRegistration, setMyRegistration] = useState(null);
+  const [justRegistered, setJustRegistered] = useState(false);
   const [error, setError] = useState(null);
 
   // Student Registration Modal State
@@ -69,6 +74,12 @@ const EventDetail = () => {
     address: '',
     academicYear: '1st Year',
   });
+
+  // Organizing Crew Application & Approved Committee State
+  const [participationRole, setParticipationRole] = useState('Normal Member');
+  const [crewTitle, setCrewTitle] = useState('');
+  const [committee, setCommittee] = useState([]);
+  const [loadingCommittee, setLoadingCommittee] = useState(true);
 
   // Admin Custom Question Builder Modal State
   const [showAdminBuilderModal, setShowAdminBuilderModal] = useState(false);
@@ -118,6 +129,55 @@ const EventDetail = () => {
     fetchEvent();
   }, [id]);
 
+  // Fetch approved Organizing Committee for this event (visible to all Club Members)
+  useEffect(() => {
+    const fetchCommittee = async () => {
+      if (!auth?.accessToken) {
+        setLoadingCommittee(false);
+        return;
+      }
+      try {
+        const res = await axios.get(
+          `http://localhost:4000/api/eventRegisters/event/${id}/committee`,
+          {
+            headers: { Authorization: `Bearer ${auth.accessToken}` },
+            withCredentials: true,
+          }
+        );
+        setCommittee(res.data.data || []);
+      } catch (err) {
+        console.error("Failed to load organizing committee:", err);
+      } finally {
+        setLoadingCommittee(false);
+      }
+    };
+    fetchCommittee();
+  }, [id, auth?.accessToken]);
+
+  // Check if logged-in student already has a registration for this event
+  useEffect(() => {
+    const checkExistingRegistration = async () => {
+      if (!auth?.accessToken || !canRegisterForEvent || !event?._id) return;
+      try {
+        const res = await axios.get("http://localhost:4000/api/eventRegisters/my", {
+          headers: { Authorization: `Bearer ${auth.accessToken}` },
+          withCredentials: true,
+        });
+        const found = (res.data.data || []).find(
+          (r) => String(r.event_id?._id || r.event_id) === String(event._id)
+        );
+        if (found) {
+          setMyRegistration(found);
+          setRegistered(true);
+          if (found.ticket_path) setTicket(found.ticket_path);
+        }
+      } catch (err) {
+        console.error("Failed to check existing registration:", err);
+      }
+    };
+    checkExistingRegistration();
+  }, [auth?.accessToken, canRegisterForEvent, event?._id]);
+
   // Open registration modal pre-populated with current user details
   const handleOpenRegisterModal = () => {
     if (auth?.user) {
@@ -129,10 +189,12 @@ const EventDetail = () => {
         academicYear: auth.user.academicYear || '1st Year',
       }));
     }
+    setParticipationRole('Normal Member');
+    setCrewTitle('');
     setShowFormModal(true);
   };
 
-    // Direct File Download to Disk
+  // Direct File Download to Disk
   const handleDownloadTicket = (imageUrl, filename) => {
     toast.loading("Preparing ticket download...", { id: "dl-ticket" });
     const img = new Image();
@@ -144,7 +206,6 @@ const EventDetail = () => {
       const ctx = canvas.getContext("2d");
       ctx.drawImage(img, 0, 0);
 
-      // Convert to Base64 image data URL (forces direct download on all browsers)
       const dataUrl = canvas.toDataURL("image/png");
       const link = document.createElement("a");
       link.href = dataUrl;
@@ -211,7 +272,7 @@ const EventDetail = () => {
     setShowEditModal(true);
   };
 
-  // Student: Submit Registration with Preferences
+  // Student: Submit Registration with Role & Preferences
   const handleRegisterSubmit = async (e) => {
     e.preventDefault();
     setRegistering(true);
@@ -221,7 +282,9 @@ const EventDetail = () => {
         "http://localhost:4000/api/eventRegisters/register",
         { 
           event_id: event.event_id, 
-          addons: formAddons 
+          addons: formAddons,
+          participationRole,
+          crewTitle: participationRole === 'Organizing Crew' ? crewTitle : '',
         },
         { 
           headers: { Authorization: `Bearer ${auth?.accessToken}` },
@@ -230,9 +293,23 @@ const EventDetail = () => {
       );
 
       if (res.data.success) {
-        toast.success("Successfully registered for the event!");
+        toast.success(
+          participationRole === 'Organizing Crew'
+            ? "Registered! Your Organizing Crew application is pending Club Admin approval."
+            : "Successfully registered for the event!"
+        );
         setRegistered(true);
-        setTicket(res.data.ticket);
+        setJustRegistered(true);
+        setMyRegistration(res.data.data || null);
+        setTicket(res.data.ticket || res.data.data?.ticket_path);
+        setEvent((prev) =>
+          prev
+            ? {
+                ...prev,
+                participants: [...(prev.participants || []), auth?.user?._id || auth?.user?.id || 'self'],
+              }
+            : prev
+        );
         setShowFormModal(false);
       } else {
         toast.error(res.data.message || "Failed to register");
@@ -481,47 +558,219 @@ const EventDetail = () => {
                     </div>
                   )}
 
-                  {/* Register Button: Opens Registration Form */}
-                  {canRegisterForEvent && event.type === 'register' && !registered && (
-                    <div className="pt-2">
-                      <button
-                        onClick={handleOpenRegisterModal}
-                        className="w-full bg-[#031428] text-white py-3.5 rounded-xl font-bold text-sm hover:bg-blue-900 transition-all shadow-md hover:shadow-lg flex items-center justify-center gap-2 cursor-pointer"
-                      >
-                        <ClipboardCheck size={18} />
-                        Register for this Event
-                      </button>
-                    </div>
-                  )}
+                  {/* ========================================================
+                      REGISTER BUTTON & GUARDRAILS (ALREADY REGISTERED / FULL / CLOSED)
+                  ======================================================== */}
+                  {(() => {
+                    const currentUserId = String(auth?.user?._id || auth?.user?.id || '');
+                    const inParticipants = Boolean(
+                      currentUserId &&
+                        event.participants?.some(
+                          (p) => String(typeof p === 'object' ? p._id : p) === currentUserId
+                        )
+                    );
+                    const isAlreadyRegistered = registered || Boolean(myRegistration) || inParticipants;
+                    const statusLower = String(event.status || 'Ongoing').toLowerCase();
+                    const isCompleted = statusLower === 'completed';
+                    const isPostponed = statusLower === 'postponed';
+                    const isFull =
+                      typeof event.capacity === 'number' &&
+                      event.capacity > 0 &&
+                      (event.participants?.length || 0) >= event.capacity;
 
-                  {/* Success State with Pass & Direct Blob Download Button */}
-                  {registered && (
-                    <div className="mt-4 p-6 bg-green-50 border border-green-200 rounded-2xl text-center space-y-4">
-                      <div>
-                        <p className="text-green-800 font-extrabold text-xl">🎉 Successfully Registered!</p>
-                        <p className="text-xs text-gray-600 mt-1">Your digital pass is issued. Show this at the door.</p>
-                      </div>
+                    const activeRole = myRegistration?.participationRole || participationRole;
+                    const activeCrewStatus = myRegistration?.crewStatus;
 
-                      {ticket && (
-                        <div className="space-y-3">
-                          <img
-                            src={`http://localhost:4000${ticket}`}
-                            alt="Event Ticket"
-                            className="mx-auto rounded-xl shadow-md border border-gray-200 max-w-sm w-full"
-                          />
-                          <div>
+                    if (isAlreadyRegistered && event.type === 'register') {
+                      return (
+                        <div className="mt-4 p-6 bg-emerald-50/80 border border-emerald-200 rounded-2xl text-center space-y-4">
+                          <div className="space-y-1">
+                            <div className="inline-flex items-center gap-2 text-emerald-800 font-extrabold text-lg md:text-xl">
+                              <CheckCircle2 size={22} className="text-emerald-600" />
+                              <span>
+                                {justRegistered ? "Successfully Registered!" : "You Are Already Registered"}
+                              </span>
+                            </div>
+
+                            {myRegistration?.eventReg_id && (
+                              <p className="text-xs font-mono font-bold text-[#031428]">
+                                Pass ID: #{myRegistration.eventReg_id}
+                              </p>
+                            )}
+
+                            <p className="text-xs text-slate-600">
+                              {activeRole === 'Organizing Crew'
+                                ? activeCrewStatus === 'approved'
+                                  ? "You are approved on the Event Organizing Committee!"
+                                  : activeCrewStatus === 'rejected'
+                                  ? "Your entrance pass is active (Organizing Crew request was declined)."
+                                  : "Your entrance pass is ready, and your Organizing Crew application is pending Club Admin approval."
+                                : "Your digital pass is active. Show this QR pass at the entrance."}
+                            </p>
+                          </div>
+
+                          {ticket ? (
+                            <div className="space-y-3">
+                              <img
+                                src={`http://localhost:4000${ticket}`}
+                                alt="Event Ticket"
+                                className="mx-auto rounded-xl shadow-md border border-gray-200 max-w-sm w-full"
+                              />
+                              <div className="flex flex-wrap items-center justify-center gap-2.5">
+                                <button
+                                  type="button"
+                                  onClick={() => handleDownloadTicket(`http://localhost:4000${ticket}`, `Pass-${event.title || 'Event'}.png`)}
+                                  className="inline-flex items-center gap-2 bg-[#031428] text-white px-5 py-2.5 rounded-xl text-xs font-bold hover:bg-blue-900 transition-all shadow-sm active:scale-95 cursor-pointer"
+                                >
+                                  <Download size={15} className="text-amber-400" /> Download Ticket Pass
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => navigate('/my-registrations')}
+                                  className="inline-flex items-center gap-1.5 bg-white text-[#031428] border border-slate-200 px-4 py-2.5 rounded-xl text-xs font-bold hover:bg-slate-50 transition-all cursor-pointer"
+                                >
+                                  <Ticket size={14} className="text-blue-600" /> My Registrations
+                                </button>
+                              </div>
+                            </div>
+                          ) : (
                             <button
                               type="button"
-                              onClick={() => handleDownloadTicket(`http://localhost:4000${ticket}`, `Pass-${event.title || 'Event'}.png`)}
-                              className="inline-flex items-center gap-2 bg-[#031428] text-white px-5 py-2.5 rounded-xl text-xs font-bold hover:bg-blue-900 transition-all shadow-sm active:scale-95 cursor-pointer"
+                              onClick={() => navigate('/my-registrations')}
+                              className="inline-flex items-center gap-2 bg-[#031428] text-white px-5 py-2.5 rounded-xl text-xs font-bold hover:bg-blue-900 transition-all shadow-sm cursor-pointer"
                             >
-                              <Download size={15} /> Download Ticket Pass
+                              <Ticket size={15} className="text-amber-400" /> View Pass in My Registrations
                             </button>
-                          </div>
+                          )}
                         </div>
-                      )}
+                      );
+                    }
+
+                    if (canRegisterForEvent && event.type === 'register') {
+                      if (isCompleted) {
+                        return (
+                          <div className="pt-2">
+                            <div className="w-full bg-slate-100 border border-slate-200 text-slate-600 py-3.5 px-4 rounded-xl font-bold text-xs md:text-sm flex items-center justify-center gap-2">
+                              <Lock size={16} className="text-slate-500" />
+                              <span>Registration Closed — This event has been completed</span>
+                            </div>
+                          </div>
+                        );
+                      }
+
+                      if (isPostponed) {
+                        return (
+                          <div className="pt-2">
+                            <div className="w-full bg-amber-50 border border-amber-200 text-amber-800 py-3.5 px-4 rounded-xl font-bold text-xs md:text-sm flex items-center justify-center gap-2">
+                              <AlertCircle size={16} className="text-amber-600" />
+                              <span>Registration Paused — This event is currently postponed</span>
+                            </div>
+                          </div>
+                        );
+                      }
+
+                      if (isFull) {
+                        return (
+                          <div className="pt-2">
+                            <div className="w-full bg-rose-50 border border-rose-200 text-rose-700 py-3.5 px-4 rounded-xl font-bold text-xs md:text-sm flex items-center justify-center gap-2">
+                              <Users size={16} className="text-rose-600" />
+                              <span>Event Full — All {event.capacity} seats have been booked</span>
+                            </div>
+                          </div>
+                        );
+                      }
+
+                      return (
+                        <div className="pt-2">
+                          <button
+                            onClick={handleOpenRegisterModal}
+                            className="w-full bg-[#031428] text-white py-3.5 rounded-xl font-bold text-sm hover:bg-blue-900 transition-all shadow-md hover:shadow-lg flex items-center justify-center gap-2 cursor-pointer"
+                          >
+                            <ClipboardCheck size={18} />
+                            Register for this Event
+                          </button>
+                        </div>
+                      );
+                    }
+
+                    return null;
+                  })()}
+
+                  {/* ========================================================
+                      🌟 APPROVED ORGANIZING COMMITTEE (VISIBLE TO ALL MEMBERS)
+                  ======================================================== */}
+                  <div className="pt-4 border-t border-slate-100 space-y-4">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-8 h-8 rounded-xl bg-[#031428] text-amber-400 flex items-center justify-center shadow-xs">
+                          <ShieldCheck size={16} />
+                        </div>
+                        <div>
+                          <h2 className="text-sm md:text-base font-extrabold text-[#031428]">
+                            Event Organizing Committee
+                          </h2>
+                          <p className="text-[11px] text-slate-500 font-medium">
+                            Official Club Admin-approved crew managing this event
+                          </p>
+                        </div>
+                      </div>
+
+                      <span className="px-3 py-1 rounded-full text-[11px] font-bold bg-blue-50 text-blue-900 border border-blue-200/80">
+                        {committee.length} {committee.length === 1 ? 'Member' : 'Members'}
+                      </span>
                     </div>
-                  )}
+
+                    {loadingCommittee ? (
+                      <p className="text-xs text-slate-400 py-3">Loading organizing committee...</p>
+                    ) : committee.length === 0 ? (
+                      <div className="bg-slate-50/80 border border-slate-200/80 rounded-2xl p-5 text-center">
+                        <p className="text-xs font-semibold text-slate-500">
+                          No organizing committee members have been approved yet.
+                        </p>
+                        <p className="text-[11px] text-slate-400 mt-1">
+                          Apply as <strong className="text-[#031428]">Organizing Crew</strong> when registering to join the team!
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {committee.map((member) => {
+                          const fullName = `${member.user_id?.firstName || ''} ${member.user_id?.lastName || ''}`.trim() || 'Committee Member';
+                          return (
+                            <div
+                              key={member._id}
+                              className="flex items-center gap-3 p-3.5 rounded-2xl bg-slate-50/80 border border-slate-200/80 hover:border-blue-200 transition-colors"
+                            >
+                              <UserAvatar
+                                src={member.user_id?.profilePhoto}
+                                name={fullName}
+                                sizeClass="w-10 h-10"
+                                shapeClass="rounded-xl"
+                                fallbackClassName="bg-[#031428] text-amber-300 font-extrabold text-xs"
+                              />
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-1.5">
+                                  <p className="text-xs font-extrabold text-[#031428] truncate">
+                                    {fullName}
+                                  </p>
+                                  <CheckCircle2 size={13} className="text-blue-600 shrink-0" />
+                                </div>
+                                <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                                  <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold bg-[#031428] text-amber-300">
+                                    {member.crewTitle || 'Organizing Crew'}
+                                  </span>
+                                  {member.user_id?.academicYear && (
+                                    <span className="text-[10px] font-semibold text-slate-500">
+                                      • {member.user_id.academicYear}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
 
                 </div>
               </div>
@@ -578,6 +827,81 @@ const EventDetail = () => {
             {/* Modal Body */}
             <form onSubmit={handleRegisterSubmit} className="p-7 md:p-9 space-y-6 max-h-[72vh] overflow-y-auto">
               
+              {/* Section 0: Participation Role Selection */}
+              <div className="space-y-3">
+                <div className="flex items-center gap-2 text-xs font-black text-slate-400 uppercase tracking-wider pb-1 border-b border-slate-100">
+                  <ShieldCheck size={14} className="text-blue-600" />
+                  <span>Select Your Event Role *</span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {/* Normal Member Card */}
+                  <button
+                    type="button"
+                    onClick={() => setParticipationRole('Normal Member')}
+                    className={`text-left p-4 rounded-2xl border-2 transition-all cursor-pointer ${
+                      participationRole === 'Normal Member'
+                        ? 'border-[#031428] bg-blue-50/50 shadow-xs'
+                        : 'border-slate-200 bg-white hover:border-slate-300'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="text-xs font-extrabold text-[#031428]">Normal Member</span>
+                      <span className={`w-4 h-4 rounded-full border-2 flex items-center justify-center ${
+                        participationRole === 'Normal Member' ? 'border-[#031428]' : 'border-slate-300'
+                      }`}>
+                        {participationRole === 'Normal Member' && <span className="w-2 h-2 rounded-full bg-[#031428]" />}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-500 font-medium">
+                      Register as a regular attendee with an official entrance pass.
+                    </p>
+                  </button>
+
+                  {/* Organizing Crew Card */}
+                  <button
+                    type="button"
+                    onClick={() => setParticipationRole('Organizing Crew')}
+                    className={`text-left p-4 rounded-2xl border-2 transition-all cursor-pointer ${
+                      participationRole === 'Organizing Crew'
+                        ? 'border-[#031428] bg-blue-50/50 shadow-xs'
+                        : 'border-slate-200 bg-white hover:border-slate-300'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="text-xs font-extrabold text-[#031428]">Organizing Crew</span>
+                      <span className={`w-4 h-4 rounded-full border-2 flex items-center justify-center ${
+                        participationRole === 'Organizing Crew' ? 'border-[#031428]' : 'border-slate-300'
+                      }`}>
+                        {participationRole === 'Organizing Crew' && <span className="w-2 h-2 rounded-full bg-[#031428]" />}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-500 font-medium">
+                      Apply to join the Organizing Committee (requires Club Admin approval).
+                    </p>
+                  </button>
+                </div>
+
+                {/* Optional Crew Title Input when Organizing Crew is selected */}
+                {participationRole === 'Organizing Crew' && (
+                  <div className="bg-blue-50/60 border border-blue-200/80 rounded-2xl p-4 space-y-2">
+                    <label className="block text-[11px] font-black text-[#031428] uppercase tracking-wider">
+                      Preferred Crew Role / Title (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Logistics Team, Registration Desk, Media & Photography"
+                      value={crewTitle}
+                      onChange={(e) => setCrewTitle(e.target.value)}
+                      className="w-full bg-white border border-blue-200 rounded-xl px-4 py-2.5 text-xs md:text-sm text-slate-900 font-semibold focus:outline-none focus:border-[#031428] focus:ring-2 focus:ring-blue-900/10"
+                    />
+                    <p className="text-[11px] text-blue-900/80 font-medium">
+                      Note: Your application will stay <strong className="text-[#031428]">Pending</strong> until approved by the Club Admin.
+                    </p>
+                  </div>
+                )}
+              </div>
+
               {/* Section 1: Verified Student Profile */}
               <div className="space-y-4">
                 <div className="flex items-center justify-between pb-1 border-b border-slate-100">
@@ -725,7 +1049,13 @@ const EventDetail = () => {
                     className="flex-1 inline-flex items-center justify-center gap-2.5 bg-gradient-to-r from-[#031428] via-[#092b52] to-[#031428] hover:bg-blue-900 text-white py-3.5 px-6 rounded-2xl text-xs md:text-sm font-extrabold uppercase tracking-wider shadow-lg shadow-blue-950/20 active:scale-[0.98] transition-all disabled:opacity-50 cursor-pointer"
                   >
                     <Ticket size={17} className="text-amber-400" />
-                    <span>{registering ? "Issuing Digital Pass..." : "Confirm & Issue Pass"}</span>
+                    <span>
+                      {registering
+                        ? "Issuing Digital Pass..."
+                        : participationRole === 'Organizing Crew'
+                        ? "Apply as Crew & Issue Pass"
+                        : "Confirm & Issue Pass"}
+                    </span>
                   </button>
                 </div>
 
@@ -741,59 +1071,54 @@ const EventDetail = () => {
       )}
 
       {/* ========================================================
-          2. ICONIC, COLORFUL & PRETTY EDIT EVENT DETAILS MODAL
+          2. ICONIC & EXECUTIVE EDIT EVENT DETAILS MODAL (THEME MATCHED)
       ======================================================== */}
       {showEditModal && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4 md:p-6 overflow-y-auto">
-          <div className="bg-white rounded-3xl max-w-3xl w-full overflow-hidden shadow-[0_25px_70px_rgba(3,20,40,0.45)] border border-slate-100 my-8 animate-in fade-in zoom-in-95 duration-200">
+        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-md flex items-center justify-center p-4 md:p-6 overflow-y-auto">
+          <div className="bg-white rounded-3xl max-w-2xl w-full overflow-hidden shadow-2xl border border-slate-100 my-8 animate-in fade-in zoom-in-95 duration-200">
             
-            {/* Executive Hero Banner */}
-            <div className="bg-gradient-to-br from-[#051329] via-[#09254d] to-[#1e1b4b] text-white p-7 md:p-9 relative border-b border-white/10 overflow-hidden">
-              <div className="absolute top-0 right-0 -mr-16 -mt-16 w-64 h-64 bg-cyan-400/20 rounded-full blur-3xl pointer-events-none" />
-              <div className="absolute bottom-0 left-1/4 -mb-12 w-52 h-52 bg-amber-400/15 rounded-full blur-3xl pointer-events-none" />
+            {/* Executive Navy Hero Header */}
+            <div className="bg-gradient-to-b from-[#061830] to-[#020d1c] text-white p-7 md:p-8 relative border-b border-white/10 overflow-hidden">
+              <div className="absolute top-0 right-0 -mr-16 -mt-16 w-56 h-56 bg-blue-500/15 rounded-full blur-3xl pointer-events-none" />
 
               <button 
+                type="button"
                 onClick={() => setShowEditModal(false)}
-                className="absolute top-6 right-6 w-9 h-9 rounded-full bg-white/10 hover:bg-white/25 text-slate-300 hover:text-white flex items-center justify-center transition-all cursor-pointer shadow-sm border border-white/10"
+                className="absolute top-6 right-6 w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 text-slate-300 hover:text-white flex items-center justify-center transition-all cursor-pointer shadow-sm"
               >
                 <X size={18} />
               </button>
 
-              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-[11px] font-black uppercase tracking-wider bg-gradient-to-r from-amber-400/20 via-orange-400/15 to-amber-500/20 text-amber-300 border border-amber-400/40 backdrop-blur-md mb-3 shadow-sm">
+              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-[11px] font-black uppercase tracking-wider bg-amber-400/15 text-amber-300 border border-amber-400/30 backdrop-blur-md mb-3">
                 <SlidersHorizontal size={13} className="text-amber-400" />
-                <span>Authorized Organizer Studio</span>
+                <span>Organizer Management Console</span>
               </div>
 
-              <h2 className="text-2xl md:text-3xl font-black tracking-tight leading-tight">
-                <span className="text-white">Edit Event </span>
-                <span className="text-transparent bg-clip-text bg-gradient-to-r from-amber-300 via-amber-200 to-sky-300">
-                  Parameters
-                </span>
+              <h2 className="text-2xl md:text-3xl font-black tracking-tight text-white leading-tight">
+                Edit Event Details
               </h2>
 
-              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300/90 mt-2 font-medium">
-                <span>Refining schedule, venue & artwork for</span>
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white/10 border border-white/15 text-amber-300 font-extrabold text-xs backdrop-blur-md shadow-xs">
-                  ✨ {event?.title}
+              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300/90 mt-2.5 pt-2.5 border-t border-white/10">
+                <span>Updating configuration for</span>
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-white/10 border border-white/15 text-amber-300 font-bold text-xs">
+                  {event?.title}
                 </span>
               </div>
             </div>
 
             {/* Modal Body Form */}
-            <form onSubmit={handleUpdateEventSubmit} className="p-7 md:p-9 space-y-6 max-h-[72vh] overflow-y-auto">
+            <form onSubmit={handleUpdateEventSubmit} className="p-6 md:p-8 space-y-6 max-h-[72vh] overflow-y-auto">
 
-              {/* Section 1: Core Event Identity */}
+              {/* Section 1: Event Identity */}
               <div className="space-y-3">
-                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-blue-50 text-blue-700 border border-blue-200/80 text-xs font-black tracking-wider uppercase shadow-2xs">
-                  <Sparkles size={14} className="text-blue-600 animate-pulse" />
-                  <span>Core Identity & Title</span>
+                <div className="flex items-center gap-2 text-xs font-black text-slate-400 uppercase tracking-wider pb-1.5 border-b border-slate-100">
+                  <Sparkles size={14} className="text-blue-600" />
+                  <span>General Information</span>
                 </div>
 
-                <div className="bg-gradient-to-br from-blue-50/60 via-indigo-50/20 to-white border-2 border-blue-100 rounded-2xl p-5 md:p-6 shadow-xs">
-                  <label className="flex items-center gap-2 text-[11px] font-black text-blue-950 uppercase tracking-wider mb-2">
-                    <span className="w-2 h-2 rounded-full bg-blue-600"></span>
-                    <span>Event Title</span>
-                    <span className="text-rose-500">*</span>
+                <div className="bg-slate-50/70 border border-slate-200/80 rounded-2xl p-5">
+                  <label className="block text-[11px] font-black text-slate-700 uppercase tracking-wider mb-2">
+                    Event Title <span className="text-rose-500">*</span>
                   </label>
                   <input
                     type="text"
@@ -801,59 +1126,51 @@ const EventDetail = () => {
                     placeholder="e.g. Annual Robotics Hackathon 2026"
                     value={editFormData.title}
                     onChange={(e) => setEditFormData({ ...editFormData, title: e.target.value })}
-                    className="w-full bg-white border-2 border-blue-100/90 hover:border-blue-300 focus:border-blue-600 focus:ring-4 focus:ring-blue-500/15 rounded-xl px-4 py-3.5 text-sm md:text-base text-slate-900 font-bold placeholder-slate-400 transition-all shadow-2xs"
+                    className="w-full bg-white border border-slate-200 hover:border-blue-300 rounded-xl px-4 py-3 text-sm text-slate-900 font-bold placeholder-slate-400 focus:outline-none focus:border-blue-600 focus:ring-4 focus:ring-blue-600/10 transition-all shadow-2xs"
                   />
                 </div>
               </div>
 
-              {/* Section 2: Logistics, Venue & Attendance */}
+              {/* Section 2: Schedule, Venue & Attendance */}
               <div className="space-y-3">
-                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200/80 text-xs font-black tracking-wider uppercase shadow-2xs">
-                  <Calendar size={14} className="text-emerald-600" />
-                  <span>Logistics, Venue & Attendance</span>
+                <div className="flex items-center gap-2 text-xs font-black text-slate-400 uppercase tracking-wider pb-1.5 border-b border-slate-100">
+                  <Calendar size={14} className="text-blue-600" />
+                  <span>Schedule, Venue & Capacity</span>
                 </div>
 
-                <div className="bg-gradient-to-br from-emerald-50/40 via-teal-50/20 to-white border-2 border-emerald-100 rounded-2xl p-5 md:p-6 shadow-xs space-y-4">
+                <div className="bg-slate-50/70 border border-slate-200/80 rounded-2xl p-5 space-y-4">
                   
                   {/* Date & Location Grid */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
-                      <label className="flex items-center gap-2 text-[11px] font-black text-emerald-950 uppercase tracking-wider mb-2">
-                        <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-                        <span>Date & Start Time</span>
-                        <span className="text-rose-500">*</span>
+                      <label className="block text-[11px] font-black text-slate-700 uppercase tracking-wider mb-2">
+                        Date & Start Time <span className="text-rose-500">*</span>
                       </label>
                       <div className="relative">
-                        <div className="absolute left-3.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center pointer-events-none">
-                          <Clock size={15} />
-                        </div>
+                        <Clock size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-blue-600 pointer-events-none" />
                         <input
                           type="datetime-local"
                           required
                           value={editFormData.date}
                           onChange={(e) => setEditFormData({ ...editFormData, date: e.target.value })}
-                          className="w-full bg-white border-2 border-emerald-100/90 hover:border-emerald-300 focus:border-emerald-600 focus:ring-4 focus:ring-emerald-500/15 rounded-xl pl-12 pr-4 py-3 text-sm text-slate-900 font-bold transition-all shadow-2xs"
+                          className="w-full bg-white border border-slate-200 hover:border-blue-300 rounded-xl pl-10 pr-3.5 py-3 text-sm text-slate-900 font-semibold focus:outline-none focus:border-blue-600 focus:ring-4 focus:ring-blue-600/10 transition-all shadow-2xs"
                         />
                       </div>
                     </div>
 
                     <div>
-                      <label className="flex items-center gap-2 text-[11px] font-black text-sky-950 uppercase tracking-wider mb-2">
-                        <span className="w-2 h-2 rounded-full bg-sky-500"></span>
-                        <span>Location / Venue</span>
-                        <span className="text-rose-500">*</span>
+                      <label className="block text-[11px] font-black text-slate-700 uppercase tracking-wider mb-2">
+                        Location / Venue <span className="text-rose-500">*</span>
                       </label>
                       <div className="relative">
-                        <div className="absolute left-3.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg bg-sky-100 text-sky-700 flex items-center justify-center pointer-events-none">
-                          <MapPin size={15} />
-                        </div>
+                        <MapPin size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-blue-600 pointer-events-none" />
                         <input
                           type="text"
                           required
-                          placeholder="e.g. Auditorium / Main Hall"
+                          placeholder="e.g. Main Auditorium"
                           value={editFormData.location}
                           onChange={(e) => setEditFormData({ ...editFormData, location: e.target.value })}
-                          className="w-full bg-white border-2 border-sky-100/90 hover:border-sky-300 focus:border-sky-600 focus:ring-4 focus:ring-sky-500/15 rounded-xl pl-12 pr-4 py-3 text-sm text-slate-900 font-bold transition-all shadow-2xs"
+                          className="w-full bg-white border border-slate-200 hover:border-blue-300 rounded-xl pl-10 pr-4 py-3 text-sm text-slate-900 font-semibold focus:outline-none focus:border-blue-600 focus:ring-4 focus:ring-blue-600/10 transition-all shadow-2xs"
                         />
                       </div>
                     </div>
@@ -862,58 +1179,53 @@ const EventDetail = () => {
                   {/* Capacity, Access Mode, and Status Grid */}
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                     <div>
-                      <label className="flex items-center gap-2 text-[11px] font-black text-amber-950 uppercase tracking-wider mb-2">
-                        <span className="w-2 h-2 rounded-full bg-amber-500"></span>
-                        <span>Attendee Capacity</span>
+                      <label className="block text-[11px] font-black text-slate-700 uppercase tracking-wider mb-2">
+                        Seat Capacity
                       </label>
                       <div className="relative">
-                        <div className="absolute left-3.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center pointer-events-none">
-                          <Users size={15} />
-                        </div>
+                        <Users size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-blue-600 pointer-events-none" />
                         <input
                           type="number"
                           min="1"
                           value={editFormData.capacity}
                           onChange={(e) => setEditFormData({ ...editFormData, capacity: e.target.value })}
-                          className="w-full bg-white border-2 border-amber-100/90 hover:border-amber-300 focus:border-amber-600 focus:ring-4 focus:ring-amber-500/15 rounded-xl pl-12 pr-4 py-3 text-sm text-slate-900 font-bold transition-all shadow-2xs"
+                          className="w-full bg-white border border-slate-200 hover:border-blue-300 rounded-xl pl-10 pr-3.5 py-3 text-sm text-slate-900 font-semibold focus:outline-none focus:border-blue-600 focus:ring-4 focus:ring-blue-600/10 transition-all shadow-2xs"
                         />
                       </div>
                     </div>
 
                     <div>
-                      <label className="flex items-center gap-2 text-[11px] font-black text-blue-950 uppercase tracking-wider mb-2">
-                        <span className="w-2 h-2 rounded-full bg-blue-500"></span>
-                        <span>Access Mode</span>
+                      <label className="block text-[11px] font-black text-slate-700 uppercase tracking-wider mb-2">
+                        Access Mode
                       </label>
                       <div className="relative">
                         <select
                           value={editFormData.type}
                           onChange={(e) => setEditFormData({ ...editFormData, type: e.target.value })}
-                          className="w-full appearance-none bg-white border-2 border-blue-100/90 hover:border-blue-300 focus:border-blue-600 rounded-xl px-4 py-3 pr-10 text-sm text-slate-900 font-bold cursor-pointer shadow-2xs transition-all"
+                          className="w-full appearance-none bg-white border border-slate-200 hover:border-blue-300 rounded-xl px-4 py-3 pr-9 text-sm text-slate-900 font-semibold cursor-pointer focus:outline-none focus:border-blue-600 focus:ring-4 focus:ring-blue-600/10 transition-all shadow-2xs"
                         >
-                          <option value="register">🎟️ Registration Required</option>
-                          <option value="open">🌐 Open for All</option>
+                          <option value="register">Registration Required</option>
+                          <option value="open">Open for All</option>
                         </select>
-                        <ChevronDown size={16} className="absolute right-4 top-1/2 -translate-y-1/2 text-blue-500 pointer-events-none" />
+                        <ChevronDown size={16} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
                       </div>
                     </div>
 
                     <div>
-                      <label className="flex items-center gap-2 text-[11px] font-black text-slate-950 uppercase tracking-wider mb-2">
-                        <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-                        <span>Event Status</span>
+                      <label className="block text-[11px] font-black text-slate-700 uppercase tracking-wider mb-2">
+                        Event Status
                       </label>
                       <div className="relative">
                         <select
                           value={editFormData.status}
                           onChange={(e) => setEditFormData({ ...editFormData, status: e.target.value })}
-                          className="w-full appearance-none bg-white border-2 border-slate-200 hover:border-slate-400 focus:border-blue-600 rounded-xl px-4 py-3 pr-10 text-sm text-slate-900 font-bold cursor-pointer shadow-2xs transition-all"
+                          className="w-full appearance-none bg-white border border-slate-200 hover:border-blue-300 rounded-xl px-4 py-3 pr-9 text-sm text-slate-900 font-semibold cursor-pointer focus:outline-none focus:border-blue-600 focus:ring-4 focus:ring-blue-600/10 transition-all shadow-2xs"
                         >
-                          <option value="Ongoing">🟢 Ongoing</option>
-                          <option value="postponed">🟡 Postponed</option>
-                          <option value="completed">⚪ Completed</option>
+                          <option value="Ongoing">Ongoing</option>
+                          <option value="postponed">Postponed</option>
+                          <option value="completed">Completed</option>
                         </select>
-                        <ChevronDown size={16} className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" />
+                        <ChevronDown size={16} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
                       </div>
                     </div>
                   </div>
@@ -921,40 +1233,36 @@ const EventDetail = () => {
                 </div>
               </div>
 
-              {/* Section 3: Promotional Poster Artwork */}
+              {/* Section 3: Event Poster */}
               <div className="space-y-3">
-                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-purple-50 text-purple-800 border border-purple-200/80 text-xs font-black tracking-wider uppercase shadow-2xs">
-                  <ImageIcon size={14} className="text-purple-600" />
-                  <span>Promotional Poster Artwork</span>
+                <div className="flex items-center gap-2 text-xs font-black text-slate-400 uppercase tracking-wider pb-1.5 border-b border-slate-100">
+                  <ImageIcon size={14} className="text-blue-600" />
+                  <span>Event Poster Artwork</span>
                 </div>
 
-                <div className="bg-gradient-to-br from-purple-50/50 via-fuchsia-50/20 to-white border-2 border-purple-100 rounded-2xl p-5 md:p-6 shadow-xs">
-                  
+                <div className="bg-slate-50/70 border border-slate-200/80 rounded-2xl p-5">
                   {posterPreview ? (
-                    <div className="flex flex-col sm:flex-row items-center gap-5 bg-white p-4 rounded-2xl border-2 border-purple-100 shadow-xs">
-                      <div className="relative w-full sm:w-48 h-32 rounded-xl overflow-hidden shadow-md border border-purple-100 shrink-0">
+                    <div className="flex flex-col sm:flex-row items-center gap-5 bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs">
+                      <div className="relative w-full sm:w-44 h-28 rounded-xl overflow-hidden bg-[#031428] border border-slate-200 shrink-0">
                         <img 
                           src={posterPreview} 
                           alt="Banner Preview" 
                           className="w-full h-full object-cover" 
                         />
-                        <div className="absolute bottom-2 left-2 px-2.5 py-0.5 rounded-md bg-black/65 backdrop-blur-md text-white text-[10px] font-black uppercase tracking-wider">
-                          Active Preview
-                        </div>
+                        <span className="absolute bottom-2 left-2 px-2 py-0.5 rounded-md bg-[#031428]/80 backdrop-blur-sm text-white text-[10px] font-bold uppercase tracking-wider">
+                          Preview
+                        </span>
                       </div>
 
-                      <div className="flex-1 space-y-2.5 text-center sm:text-left">
-                        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-black bg-purple-100 text-purple-700">
-                          ✨ {editFormData.poster ? "New File Ready" : "Current Event Banner"}
-                        </div>
+                      <div className="flex-1 space-y-2 text-center sm:text-left">
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 text-blue-800 border border-blue-200/80">
+                          {editFormData.poster ? "New Image Ready" : "Current Event Poster"}
+                        </span>
                         <p className="text-xs font-bold text-slate-800 truncate max-w-xs">
-                          {editFormData.poster ? editFormData.poster.name : "High Resolution Promotional Graphic"}
-                        </p>
-                        <p className="text-[11px] text-slate-400">
-                          {editFormData.poster ? "File ready to be saved with event details." : "Upload a replacement image to update the banner."}
+                          {editFormData.poster ? editFormData.poster.name : "Promotional Event Banner"}
                         </p>
 
-                        <div className="relative inline-block">
+                        <div className="relative inline-block pt-1">
                           <input
                             type="file"
                             accept="image/*"
@@ -969,15 +1277,15 @@ const EventDetail = () => {
                           />
                           <button
                             type="button"
-                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-md shadow-purple-500/25 hover:opacity-95 transition-all pointer-events-none"
+                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-[#031428] hover:bg-blue-900 text-white shadow-sm transition-all pointer-events-none"
                           >
-                            <Camera size={14} /> Change Poster Image
+                            <Camera size={14} className="text-amber-400" /> Change Poster Image
                           </button>
                         </div>
                       </div>
                     </div>
                   ) : (
-                    <div className="relative border-2 border-dashed border-purple-300 hover:border-purple-600 bg-white hover:bg-purple-50/40 rounded-2xl p-7 text-center cursor-pointer transition-all group shadow-2xs">
+                    <div className="relative border-2 border-dashed border-blue-200 hover:border-blue-500 bg-white hover:bg-blue-50/30 rounded-2xl p-6 text-center cursor-pointer transition-all group">
                       <input
                         type="file"
                         accept="image/*"
@@ -990,22 +1298,21 @@ const EventDetail = () => {
                         }}
                         className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
                       />
-                      <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-purple-600 to-indigo-600 text-white flex items-center justify-center mx-auto mb-3 shadow-lg shadow-purple-500/25 group-hover:scale-105 transition-transform">
-                        <Camera size={26} />
+                      <div className="w-12 h-12 rounded-2xl bg-[#031428] text-amber-400 flex items-center justify-center mx-auto mb-3 shadow-md group-hover:scale-105 transition-transform">
+                        <Camera size={22} />
                       </div>
-                      <span className="block text-sm font-extrabold text-slate-800">
-                        Click or drag new banner image here
+                      <span className="block text-sm font-bold text-slate-800">
+                        Click or drag poster image here
                       </span>
-                      <span className="inline-block mt-2 px-3 py-1 rounded-full text-[11px] font-bold bg-purple-50 text-purple-700 border border-purple-200">
-                        PNG, JPG or WEBP • High-resolution 16:9 recommended
+                      <span className="inline-block mt-1.5 px-3 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-100">
+                        PNG, JPG or WEBP • 16:9 recommended
                       </span>
                     </div>
                   )}
-
                 </div>
               </div>
 
-              {/* Action Buttons */}
+              {/* Action Buttons & Footer */}
               <div className="pt-4 border-t border-slate-100 space-y-3">
                 <div className="flex flex-col sm:flex-row gap-3">
                   <button
@@ -1018,17 +1325,16 @@ const EventDetail = () => {
                   <button
                     type="submit"
                     disabled={savingEdit}
-                    className="flex-1 inline-flex items-center justify-center gap-2.5 bg-gradient-to-r from-[#031428] via-[#09356c] to-[#031428] hover:bg-blue-900 text-white py-4 px-6 rounded-2xl text-xs md:text-sm font-extrabold uppercase tracking-wider shadow-xl shadow-blue-950/25 active:scale-[0.98] transition-all disabled:opacity-50 cursor-pointer border border-blue-400/20"
+                    className="flex-1 inline-flex items-center justify-center gap-2.5 bg-gradient-to-r from-[#031428] via-[#092b52] to-[#031428] hover:bg-blue-900 text-white py-3.5 px-6 rounded-2xl text-xs md:text-sm font-extrabold uppercase tracking-wider shadow-lg shadow-blue-950/20 active:scale-[0.98] transition-all disabled:opacity-50 cursor-pointer"
                   >
                     <CheckCircle2 size={17} className="text-amber-400" />
-                    <span>{savingEdit ? "Updating Parameters..." : "Save Event Changes"}</span>
+                    <span>{savingEdit ? "Saving Changes..." : "Save Event Changes"}</span>
                   </button>
                 </div>
 
-                <div className="flex items-center justify-center gap-2 text-xs text-slate-500 font-medium pt-1">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-                  <ShieldCheck size={14} className="text-emerald-600" />
-                  <span>Authorized Club Admin changes sync live to student calendars & feeds</span>
+                <div className="flex items-center justify-center gap-2 text-xs text-slate-400 font-medium pt-1">
+                  <ShieldCheck size={14} className="text-blue-600" />
+                  <span>Changes update immediately across campus calendars and feeds</span>
                 </div>
               </div>
 

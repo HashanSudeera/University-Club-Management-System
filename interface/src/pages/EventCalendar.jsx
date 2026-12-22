@@ -51,26 +51,61 @@ export default function EventCalendar() {
     navigate(`/events/${clickInfo.event.id}`);
   };
 
+   // Status color mapping matching Events Hub (Ongoing, Postponed, Completed)
+  const getStatusStyle = (status = 'Ongoing') => {
+    const s = String(status).toLowerCase();
+    if (s === 'completed') {
+      return {
+        pill: 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-300/90',
+        dot: 'bg-slate-400',
+        time: 'text-slate-500',
+        title: 'text-slate-700 line-through decoration-slate-400/70',
+      };
+    }
+    if (s === 'postponed') {
+      return {
+        pill: 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-300/90',
+        dot: 'bg-amber-500',
+        time: 'text-amber-700',
+        title: 'text-amber-950',
+      };
+    }
+    // Default: Ongoing
+    return {
+      pill: 'bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border-emerald-300/90',
+      dot: 'bg-emerald-500 animate-pulse',
+      time: 'text-emerald-700',
+      title: 'text-emerald-950',
+    };
+  };
+
   // Custom Event Card inside the Calendar Cells
   const renderEventContent = (eventInfo) => {
+    const status = eventInfo.event.extendedProps?.status || 'Ongoing';
+    const styles = getStatusStyle(status);
+
     return (
-      <div className="flex items-center gap-1.5 px-2 py-1 rounded-md bg-[#031428] text-white shadow-sm border border-blue-900/50 w-full overflow-hidden group hover:bg-blue-900 transition-all cursor-pointer">
-        {/* Glowing Indicator Dot */}
-        <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0 group-hover:scale-125 transition-transform" />
+      <div
+        title={`${eventInfo.event.title} (${status})`}
+        className={`flex items-center gap-1.5 px-2 py-1 rounded-md shadow-xs border w-full overflow-hidden group transition-all cursor-pointer ${styles.pill}`}
+      >
+        {/* Status Indicator Dot */}
+        <span className={`w-1.5 h-1.5 rounded-full shrink-0 group-hover:scale-125 transition-transform ${styles.dot}`} />
 
         {/* Time */}
-        <span className="text-[10px] font-bold text-amber-300 shrink-0">
-          {eventInfo.timeText}
-        </span>
+        {eventInfo.timeText && (
+          <span className={`text-[10px] font-bold shrink-0 ${styles.time}`}>
+            {eventInfo.timeText}
+          </span>
+        )}
 
         {/* Title */}
-        <span className="text-xs font-semibold truncate text-white">
+        <span className={`text-xs font-bold truncate ${styles.title}`}>
           {eventInfo.event.title}
         </span>
       </div>
     );
   };
-
   return (
     <div className="min-h-screen bg-blue-50 font-sans flex flex-col">
       <TopNavbar />
@@ -123,6 +158,43 @@ export default function EventCalendar() {
                   </Can>
                 </div>
               </div>
+              {/* ========================================================
+                  STATUS COLOR LEGEND (MATCHES EVENTS HUB)
+              ======================================================== */}
+              <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-50/80 border border-slate-200/80 rounded-xl px-4 py-2.5">
+                <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
+                  Event Status Colors
+                </span>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {/* Ongoing */}
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold bg-emerald-50 text-emerald-800 border border-emerald-200/80">
+                    <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                    <span>Ongoing</span>
+                    <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-emerald-200/80 text-emerald-900 font-mono font-extrabold">
+                      {events.filter((e) => e.extendedProps?.status?.toLowerCase() === 'ongoing').length}
+                    </span>
+                  </span>
+
+                  {/* Postponed */}
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold bg-amber-50 text-amber-800 border border-amber-200/80">
+                    <span className="w-2 h-2 rounded-full bg-amber-500" />
+                    <span>Postponed</span>
+                    <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-amber-200/80 text-amber-900 font-mono font-extrabold">
+                      {events.filter((e) => e.extendedProps?.status?.toLowerCase() === 'postponed').length}
+                    </span>
+                  </span>
+
+                  {/* Completed */}
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold bg-slate-100 text-slate-700 border border-slate-200/80">
+                    <span className="w-2 h-2 rounded-full bg-slate-400" />
+                    <span>Completed</span>
+                    <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-slate-200 text-slate-800 font-mono font-extrabold">
+                      {events.filter((e) => e.extendedProps?.status?.toLowerCase() === 'completed').length}
+                    </span>
+                  </span>
+                </div>
+              </div>              
 
               {/* ========================================================
                   CALENDAR CONTAINER
