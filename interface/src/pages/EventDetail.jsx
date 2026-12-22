@@ -27,7 +27,9 @@ import {
   Camera,
   Image as ImageIcon,
   CheckCircle2,
-  Clock
+  Clock,
+  AlertCircle,
+  Lock
 } from 'lucide-react';
 
 import TopNavbar from '../components/Dashboard/TopNavbar.jsx';
@@ -60,6 +62,8 @@ const EventDetail = () => {
   const [registering, setRegistering] = useState(false);
   const [registered, setRegistered] = useState(false);
   const [ticket, setTicket] = useState(null);
+  const [myRegistration, setMyRegistration] = useState(null);
+  const [justRegistered, setJustRegistered] = useState(false);
   const [error, setError] = useState(null);
 
   // Student Registration Modal State
@@ -149,6 +153,30 @@ const EventDetail = () => {
     };
     fetchCommittee();
   }, [id, auth?.accessToken]);
+
+  // Check if logged-in student already has a registration for this event
+  useEffect(() => {
+    const checkExistingRegistration = async () => {
+      if (!auth?.accessToken || !canRegisterForEvent || !event?._id) return;
+      try {
+        const res = await axios.get("http://localhost:4000/api/eventRegisters/my", {
+          headers: { Authorization: `Bearer ${auth.accessToken}` },
+          withCredentials: true,
+        });
+        const found = (res.data.data || []).find(
+          (r) => String(r.event_id?._id || r.event_id) === String(event._id)
+        );
+        if (found) {
+          setMyRegistration(found);
+          setRegistered(true);
+          if (found.ticket_path) setTicket(found.ticket_path);
+        }
+      } catch (err) {
+        console.error("Failed to check existing registration:", err);
+      }
+    };
+    checkExistingRegistration();
+  }, [auth?.accessToken, canRegisterForEvent, event?._id]);
 
   // Open registration modal pre-populated with current user details
   const handleOpenRegisterModal = () => {
@@ -271,7 +299,17 @@ const EventDetail = () => {
             : "Successfully registered for the event!"
         );
         setRegistered(true);
+        setJustRegistered(true);
+        setMyRegistration(res.data.data || null);
         setTicket(res.data.ticket || res.data.data?.ticket_path);
+        setEvent((prev) =>
+          prev
+            ? {
+                ...prev,
+                participants: [...(prev.participants || []), auth?.user?._id || auth?.user?.id || 'self'],
+              }
+            : prev
+        );
         setShowFormModal(false);
       } else {
         toast.error(res.data.message || "Failed to register");
@@ -520,51 +558,143 @@ const EventDetail = () => {
                     </div>
                   )}
 
-                  {/* Register Button: Opens Registration Form */}
-                  {canRegisterForEvent && event.type === 'register' && !registered && (
-                    <div className="pt-2">
-                      <button
-                        onClick={handleOpenRegisterModal}
-                        className="w-full bg-[#031428] text-white py-3.5 rounded-xl font-bold text-sm hover:bg-blue-900 transition-all shadow-md hover:shadow-lg flex items-center justify-center gap-2 cursor-pointer"
-                      >
-                        <ClipboardCheck size={18} />
-                        Register for this Event
-                      </button>
-                    </div>
-                  )}
+                  {/* ========================================================
+                      REGISTER BUTTON & GUARDRAILS (ALREADY REGISTERED / FULL / CLOSED)
+                  ======================================================== */}
+                  {(() => {
+                    const currentUserId = String(auth?.user?._id || auth?.user?.id || '');
+                    const inParticipants = Boolean(
+                      currentUserId &&
+                        event.participants?.some(
+                          (p) => String(typeof p === 'object' ? p._id : p) === currentUserId
+                        )
+                    );
+                    const isAlreadyRegistered = registered || Boolean(myRegistration) || inParticipants;
+                    const statusLower = String(event.status || 'Ongoing').toLowerCase();
+                    const isCompleted = statusLower === 'completed';
+                    const isPostponed = statusLower === 'postponed';
+                    const isFull =
+                      typeof event.capacity === 'number' &&
+                      event.capacity > 0 &&
+                      (event.participants?.length || 0) >= event.capacity;
 
-                  {/* Success State with Pass & Direct Blob Download Button */}
-                  {registered && (
-                    <div className="mt-4 p-6 bg-green-50 border border-green-200 rounded-2xl text-center space-y-4">
-                      <div>
-                        <p className="text-green-800 font-extrabold text-xl">🎉 Successfully Registered!</p>
-                        <p className="text-xs text-gray-600 mt-1">
-                          {participationRole === 'Organizing Crew'
-                            ? "Your entrance pass is ready, and your Organizing Crew application has been sent for Club Admin approval."
-                            : "Your digital pass is issued. Show this at the door."}
-                        </p>
-                      </div>
+                    const activeRole = myRegistration?.participationRole || participationRole;
+                    const activeCrewStatus = myRegistration?.crewStatus;
 
-                      {ticket && (
-                        <div className="space-y-3">
-                          <img
-                            src={`http://localhost:4000${ticket}`}
-                            alt="Event Ticket"
-                            className="mx-auto rounded-xl shadow-md border border-gray-200 max-w-sm w-full"
-                          />
-                          <div>
+                    if (isAlreadyRegistered && event.type === 'register') {
+                      return (
+                        <div className="mt-4 p-6 bg-emerald-50/80 border border-emerald-200 rounded-2xl text-center space-y-4">
+                          <div className="space-y-1">
+                            <div className="inline-flex items-center gap-2 text-emerald-800 font-extrabold text-lg md:text-xl">
+                              <CheckCircle2 size={22} className="text-emerald-600" />
+                              <span>
+                                {justRegistered ? "Successfully Registered!" : "You Are Already Registered"}
+                              </span>
+                            </div>
+
+                            {myRegistration?.eventReg_id && (
+                              <p className="text-xs font-mono font-bold text-[#031428]">
+                                Pass ID: #{myRegistration.eventReg_id}
+                              </p>
+                            )}
+
+                            <p className="text-xs text-slate-600">
+                              {activeRole === 'Organizing Crew'
+                                ? activeCrewStatus === 'approved'
+                                  ? "You are approved on the Event Organizing Committee!"
+                                  : activeCrewStatus === 'rejected'
+                                  ? "Your entrance pass is active (Organizing Crew request was declined)."
+                                  : "Your entrance pass is ready, and your Organizing Crew application is pending Club Admin approval."
+                                : "Your digital pass is active. Show this QR pass at the entrance."}
+                            </p>
+                          </div>
+
+                          {ticket ? (
+                            <div className="space-y-3">
+                              <img
+                                src={`http://localhost:4000${ticket}`}
+                                alt="Event Ticket"
+                                className="mx-auto rounded-xl shadow-md border border-gray-200 max-w-sm w-full"
+                              />
+                              <div className="flex flex-wrap items-center justify-center gap-2.5">
+                                <button
+                                  type="button"
+                                  onClick={() => handleDownloadTicket(`http://localhost:4000${ticket}`, `Pass-${event.title || 'Event'}.png`)}
+                                  className="inline-flex items-center gap-2 bg-[#031428] text-white px-5 py-2.5 rounded-xl text-xs font-bold hover:bg-blue-900 transition-all shadow-sm active:scale-95 cursor-pointer"
+                                >
+                                  <Download size={15} className="text-amber-400" /> Download Ticket Pass
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => navigate('/my-registrations')}
+                                  className="inline-flex items-center gap-1.5 bg-white text-[#031428] border border-slate-200 px-4 py-2.5 rounded-xl text-xs font-bold hover:bg-slate-50 transition-all cursor-pointer"
+                                >
+                                  <Ticket size={14} className="text-blue-600" /> My Registrations
+                                </button>
+                              </div>
+                            </div>
+                          ) : (
                             <button
                               type="button"
-                              onClick={() => handleDownloadTicket(`http://localhost:4000${ticket}`, `Pass-${event.title || 'Event'}.png`)}
-                              className="inline-flex items-center gap-2 bg-[#031428] text-white px-5 py-2.5 rounded-xl text-xs font-bold hover:bg-blue-900 transition-all shadow-sm active:scale-95 cursor-pointer"
+                              onClick={() => navigate('/my-registrations')}
+                              className="inline-flex items-center gap-2 bg-[#031428] text-white px-5 py-2.5 rounded-xl text-xs font-bold hover:bg-blue-900 transition-all shadow-sm cursor-pointer"
                             >
-                              <Download size={15} /> Download Ticket Pass
+                              <Ticket size={15} className="text-amber-400" /> View Pass in My Registrations
                             </button>
-                          </div>
+                          )}
                         </div>
-                      )}
-                    </div>
-                  )}
+                      );
+                    }
+
+                    if (canRegisterForEvent && event.type === 'register') {
+                      if (isCompleted) {
+                        return (
+                          <div className="pt-2">
+                            <div className="w-full bg-slate-100 border border-slate-200 text-slate-600 py-3.5 px-4 rounded-xl font-bold text-xs md:text-sm flex items-center justify-center gap-2">
+                              <Lock size={16} className="text-slate-500" />
+                              <span>Registration Closed — This event has been completed</span>
+                            </div>
+                          </div>
+                        );
+                      }
+
+                      if (isPostponed) {
+                        return (
+                          <div className="pt-2">
+                            <div className="w-full bg-amber-50 border border-amber-200 text-amber-800 py-3.5 px-4 rounded-xl font-bold text-xs md:text-sm flex items-center justify-center gap-2">
+                              <AlertCircle size={16} className="text-amber-600" />
+                              <span>Registration Paused — This event is currently postponed</span>
+                            </div>
+                          </div>
+                        );
+                      }
+
+                      if (isFull) {
+                        return (
+                          <div className="pt-2">
+                            <div className="w-full bg-rose-50 border border-rose-200 text-rose-700 py-3.5 px-4 rounded-xl font-bold text-xs md:text-sm flex items-center justify-center gap-2">
+                              <Users size={16} className="text-rose-600" />
+                              <span>Event Full — All {event.capacity} seats have been booked</span>
+                            </div>
+                          </div>
+                        );
+                      }
+
+                      return (
+                        <div className="pt-2">
+                          <button
+                            onClick={handleOpenRegisterModal}
+                            className="w-full bg-[#031428] text-white py-3.5 rounded-xl font-bold text-sm hover:bg-blue-900 transition-all shadow-md hover:shadow-lg flex items-center justify-center gap-2 cursor-pointer"
+                          >
+                            <ClipboardCheck size={18} />
+                            Register for this Event
+                          </button>
+                        </div>
+                      );
+                    }
+
+                    return null;
+                  })()}
 
                   {/* ========================================================
                       🌟 APPROVED ORGANIZING COMMITTEE (VISIBLE TO ALL MEMBERS)
