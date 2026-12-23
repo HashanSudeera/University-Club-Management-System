@@ -20,6 +20,11 @@ const ClubExplore = () => {
   const [currentPage, setCurrentPage] = useState(1);
   const [sortOption, setSortOption] = useState("newest");
 
+  // Advanced Filter States
+  const [isFilterOpen, setIsFilterOpen] = useState(false);
+  const [hasLogo, setHasLogo] = useState(false);
+  const [hasDescription, setHasDescription] = useState(false);
+
   const [clubs, setClubs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -86,9 +91,24 @@ const ClubExplore = () => {
     });
   }, [clubs, searchQuery, selectedCategory]);
 
+  // Advanced Filters
+  const advancedFilteredClubs = useMemo(() => {
+    return filteredClubs.filter((club) => {
+      // Logo condition
+      const matchesLogo =
+        !hasLogo || Boolean(club.logo_path);
+
+      // Description condition
+      const matchesDescription =
+        !hasDescription || Boolean(club.description?.trim());
+
+      return matchesLogo && matchesDescription;
+    });
+  }, [filteredClubs, hasLogo, hasDescription]);
+
   // Sorting
   const sortedClubs = useMemo(() => {
-    const sorted = [...filteredClubs];
+    const sorted = [...advancedFilteredClubs];
 
     if (sortOption === "name-asc") {
       sorted.sort((a, b) =>
@@ -106,7 +126,7 @@ const ClubExplore = () => {
     }
 
     return sorted;
-  }, [filteredClubs, sortOption]);
+  }, [advancedFilteredClubs, sortOption]);
 
   // Pagination
   const totalPages = Math.ceil(
@@ -146,6 +166,13 @@ const ClubExplore = () => {
   // Handle Next Page
   const handleNextPage = () => {
     setCurrentPage((prev) => Math.min(prev + 1, totalPages));
+  };
+
+  // Clear Advanced Filters
+  const handleClearFilters = () => {
+    setHasLogo(false);
+    setHasDescription(false);
+    setCurrentPage(1);
   };
 
   return (
@@ -232,14 +259,74 @@ const ClubExplore = () => {
                     />
                   </div>
 
+                  {/* Filter Button */}
                   <button
+                    onClick={() =>
+                      setIsFilterOpen((prev) => !prev)
+                    }
                     className="bg-[#f1f5f9] hover:bg-[#e2e8f0] text-gray-700 p-3 rounded-lg transition-colors flex items-center justify-center shrink-0 border border-transparent hover:border-gray-300"
                     title="Filter Options"
+                    aria-expanded={isFilterOpen}
                   >
                     <SlidersHorizontal size={20} />
                   </button>
                 </div>
               </div>
+
+              {/* Advanced Filter Panel */}
+              {isFilterOpen && (
+                <div className="bg-white border border-blue-100 rounded-xl p-5 shadow-sm space-y-4">
+
+                  <div className="flex justify-between items-center">
+                    <h3 className="text-blue-950 font-bold">
+                      Advanced Filters
+                    </h3>
+
+                    <button
+                      onClick={() => setIsFilterOpen(false)}
+                      className="text-gray-500 hover:text-gray-800 text-sm"
+                    >
+                      Close
+                    </button>
+                  </div>
+
+                  {/* Logo Filter */}
+                  <label className="flex items-center gap-3 text-sm text-gray-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={hasLogo}
+                      onChange={(e) => {
+                        setHasLogo(e.target.checked);
+                        setCurrentPage(1);
+                      }}
+                      className="w-4 h-4 accent-blue-900"
+                    />
+                    Only clubs with logo
+                  </label>
+
+                  {/* Description Filter */}
+                  <label className="flex items-center gap-3 text-sm text-gray-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={hasDescription}
+                      onChange={(e) => {
+                        setHasDescription(e.target.checked);
+                        setCurrentPage(1);
+                      }}
+                      className="w-4 h-4 accent-blue-900"
+                    />
+                    Only clubs with description
+                  </label>
+
+                  {/* Clear Filters */}
+                  <button
+                    onClick={handleClearFilters}
+                    className="text-sm text-blue-700 font-semibold hover:underline"
+                  >
+                    Clear Filters
+                  </button>
+                </div>
+              )}
 
               {/* Clubs Grid */}
               {loading ? (
@@ -254,7 +341,7 @@ const ClubExplore = () => {
                     {error}
                   </p>
                 </div>
-              ) : filteredClubs.length === 0 ? (
+              ) : sortedClubs.length === 0 ? (
                 <div className="text-center py-16">
                   <ImageIcon
                     size={50}
@@ -266,7 +353,7 @@ const ClubExplore = () => {
                   </h3>
 
                   <p className="text-gray-500 text-sm mt-1">
-                    No clubs match your search or selected category.
+                    No clubs match your search or selected filters.
                     Try different filters.
                   </p>
                 </div>
@@ -317,7 +404,7 @@ const ClubExplore = () => {
               )}
 
               {/* Pagination */}
-              {!loading && !error && filteredClubs.length > 0 && (
+              {!loading && !error && sortedClubs.length > 0 && (
                 <div className="flex justify-center pt-6 pb-2">
                   <div className="bg-[#e2e8f0]/80 border border-gray-300/60 rounded-2xl px-2 md:px-4 py-2 flex items-center gap-1 md:gap-2 shadow-inner">
 
