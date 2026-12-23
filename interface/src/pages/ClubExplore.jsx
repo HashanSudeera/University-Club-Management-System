@@ -18,6 +18,7 @@ const ClubExplore = () => {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("All Categories");
   const [currentPage, setCurrentPage] = useState(1);
+  const [sortOption, setSortOption] = useState("newest");
 
   const [clubs, setClubs] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -85,14 +86,36 @@ const ClubExplore = () => {
     });
   }, [clubs, searchQuery, selectedCategory]);
 
+  // Sorting
+  const sortedClubs = useMemo(() => {
+    const sorted = [...filteredClubs];
+
+    if (sortOption === "name-asc") {
+      sorted.sort((a, b) =>
+        (a.club_name || "").localeCompare(b.club_name || "")
+      );
+    } else if (sortOption === "name-desc") {
+      sorted.sort((a, b) =>
+        (b.club_name || "").localeCompare(a.club_name || "")
+      );
+    } else if (sortOption === "newest") {
+      sorted.sort(
+        (a, b) =>
+          new Date(b.createdAt || 0) - new Date(a.createdAt || 0)
+      );
+    }
+
+    return sorted;
+  }, [filteredClubs, sortOption]);
+
   // Pagination
   const totalPages = Math.ceil(
-    filteredClubs.length / itemsPerPage
+    sortedClubs.length / itemsPerPage
   );
 
   const startIndex = (currentPage - 1) * itemsPerPage;
 
-  const paginatedClubs = filteredClubs.slice(
+  const paginatedClubs = sortedClubs.slice(
     startIndex,
     startIndex + itemsPerPage
   );
@@ -106,6 +129,12 @@ const ClubExplore = () => {
   // Handle Category Filter
   const handleCategoryChange = (value) => {
     setSelectedCategory(value);
+    setCurrentPage(1);
+  };
+
+  // Handle Sorting
+  const handleSortChange = (value) => {
+    setSortOption(value);
     setCurrentPage(1);
   };
 
@@ -156,9 +185,11 @@ const ClubExplore = () => {
                   />
                 </div>
 
-                {/* Category Dropdown */}
-                <div className="flex items-center gap-3 w-full md:w-auto">
-                  <div className="relative flex-1 md:w-48">
+                {/* Category and Sorting */}
+                <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
+
+                  {/* Category Dropdown */}
+                  <div className="relative flex-1 md:w-40">
                     <select
                       value={selectedCategory}
                       onChange={(e) =>
@@ -173,6 +204,26 @@ const ClubExplore = () => {
                       <option value="Academic">Academic</option>
                       <option value="Cultural">Cultural</option>
                       <option value="Technical">Technical</option>
+                    </select>
+
+                    <ChevronDown
+                      size={18}
+                      className="absolute right-3.5 top-1/2 -translate-y-1/2 text-gray-500 pointer-events-none"
+                    />
+                  </div>
+
+                  {/* Sorting Dropdown */}
+                  <div className="relative flex-1 md:w-40">
+                    <select
+                      value={sortOption}
+                      onChange={(e) =>
+                        handleSortChange(e.target.value)
+                      }
+                      className="w-full appearance-none bg-[#f1f5f9] hover:bg-[#e2e8f0]/60 text-sm md:text-base text-gray-600 font-medium px-4 py-3 pr-10 rounded-lg border border-transparent focus:border-blue-500 focus:outline-none cursor-pointer transition-all"
+                    >
+                      <option value="newest">Newest First</option>
+                      <option value="name-asc">Name A-Z</option>
+                      <option value="name-desc">Name Z-A</option>
                     </select>
 
                     <ChevronDown
