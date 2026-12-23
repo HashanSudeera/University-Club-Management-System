@@ -1,3 +1,4 @@
+
 import React, { useState, useEffect, useMemo } from "react";
 import { Link } from "react-router-dom";
 
@@ -22,6 +23,9 @@ const ClubExplore = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
+  // Clubs per page
+  const itemsPerPage = 6;
+
   // Fetch approved clubs from backend
   useEffect(() => {
     const fetchClubs = async () => {
@@ -29,7 +33,9 @@ const ClubExplore = () => {
         setLoading(true);
         setError("");
 
-        const response = await fetch("http://localhost:4000/api/clubs/explore");
+        const response = await fetch(
+          "http://localhost:4000/api/clubs/explore"
+        );
 
         const result = await response.json();
 
@@ -53,23 +59,24 @@ const ClubExplore = () => {
   const filteredClubs = useMemo(() => {
     const search = searchQuery.trim().toLowerCase();
 
+    const categoryAliases = {
+      Sport: ["sport", "sports"],
+      Academic: ["academic", "academics"],
+      Cultural: ["cultural", "culture"],
+      Technical: ["technical", "technology"],
+    };
+
     return clubs.filter((club) => {
       const clubName = (club.club_name || "").toLowerCase();
       const description = (club.description || "").toLowerCase();
-      const category = (club.category || "").toLowerCase();
+      const category = (club.category || "").trim().toLowerCase();
 
       // Search condition
       const matchesSearch =
-        clubName.includes(search) || description.includes(search);
+        clubName.includes(search) ||
+        description.includes(search);
 
       // Category condition
-      const categoryAliases = {
-        Sport: ["sport", "sports"],
-        Academic: ["academic", "academics"],
-        Cultural: ["cultural", "culture"],
-        Technical: ["technical", "technology"],
-      };
-
       const matchesCategory =
         selectedCategory === "All Categories" ||
         (categoryAliases[selectedCategory] || []).includes(category);
@@ -77,6 +84,18 @@ const ClubExplore = () => {
       return matchesSearch && matchesCategory;
     });
   }, [clubs, searchQuery, selectedCategory]);
+
+  // Pagination
+  const totalPages = Math.ceil(
+    filteredClubs.length / itemsPerPage
+  );
+
+  const startIndex = (currentPage - 1) * itemsPerPage;
+
+  const paginatedClubs = filteredClubs.slice(
+    startIndex,
+    startIndex + itemsPerPage
+  );
 
   // Handle Search
   const handleSearch = (value) => {
@@ -90,6 +109,16 @@ const ClubExplore = () => {
     setCurrentPage(1);
   };
 
+  // Handle Previous Page
+  const handlePreviousPage = () => {
+    setCurrentPage((prev) => Math.max(prev - 1, 1));
+  };
+
+  // Handle Next Page
+  const handleNextPage = () => {
+    setCurrentPage((prev) => Math.min(prev + 1, totalPages));
+  };
+
   return (
     <div className="min-h-screen bg-blue-50 font-sans flex flex-col">
       <TopNavbar />
@@ -100,6 +129,7 @@ const ClubExplore = () => {
         <main className="flex-1 p-4 md:p-6 lg:p-8 overflow-y-auto">
           <div className="max-w-6xl mx-auto">
             <div className="bg-blue-50/60 border border-blue-200/80 rounded-2xl p-4 md:p-6 lg:p-8 shadow-sm space-y-6">
+
               {/* Page Header */}
               <div className="border-b-2 border-blue-900 pb-3">
                 <h1 className="text-2xl md:text-3xl font-bold text-blue-950">
@@ -109,6 +139,7 @@ const ClubExplore = () => {
 
               {/* Search and Filter Bar */}
               <div className="bg-white/80 border border-blue-100 rounded-xl p-3 md:p-4 shadow-sm flex flex-col md:flex-row gap-3 items-center justify-between">
+
                 {/* Search Input */}
                 <div className="relative flex-1 w-full">
                   <Search
@@ -130,10 +161,14 @@ const ClubExplore = () => {
                   <div className="relative flex-1 md:w-48">
                     <select
                       value={selectedCategory}
-                      onChange={(e) => handleCategoryChange(e.target.value)}
+                      onChange={(e) =>
+                        handleCategoryChange(e.target.value)
+                      }
                       className="w-full appearance-none bg-[#f1f5f9] hover:bg-[#e2e8f0]/60 text-sm md:text-base text-gray-600 font-medium px-4 py-3 pr-10 rounded-lg border border-transparent focus:border-blue-500 focus:outline-none cursor-pointer transition-all"
                     >
-                      <option value="All Categories">All Categories</option>
+                      <option value="All Categories">
+                        All Categories
+                      </option>
                       <option value="Sport">Sport</option>
                       <option value="Academic">Academic</option>
                       <option value="Cultural">Cultural</option>
@@ -164,24 +199,29 @@ const ClubExplore = () => {
                 </div>
               ) : error ? (
                 <div className="text-center py-16">
-                  <p className="text-red-600 font-semibold">{error}</p>
+                  <p className="text-red-600 font-semibold">
+                    {error}
+                  </p>
                 </div>
               ) : filteredClubs.length === 0 ? (
                 <div className="text-center py-16">
-                  <ImageIcon size={50} className="mx-auto text-gray-400 mb-3" />
+                  <ImageIcon
+                    size={50}
+                    className="mx-auto text-gray-400 mb-3"
+                  />
 
                   <h3 className="text-lg font-bold text-gray-700">
                     No clubs found
                   </h3>
 
                   <p className="text-gray-500 text-sm mt-1">
-                    No clubs match your search or selected category. Try
-                    different filters.
+                    No clubs match your search or selected category.
+                    Try different filters.
                   </p>
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 pt-2">
-                  {filteredClubs.map((club) => (
+                  {paginatedClubs.map((club) => (
                     <Link
                       to="/club"
                       key={club._id}
@@ -225,35 +265,40 @@ const ClubExplore = () => {
                 </div>
               )}
 
-              {/* Pagination - Implement later */}
+              {/* Pagination */}
               {!loading && !error && filteredClubs.length > 0 && (
                 <div className="flex justify-center pt-6 pb-2">
                   <div className="bg-[#e2e8f0]/80 border border-gray-300/60 rounded-2xl px-2 md:px-4 py-2 flex items-center gap-1 md:gap-2 shadow-inner">
+
+                    {/* Previous Button */}
                     <button
-                      onClick={() =>
-                        setCurrentPage((prev) => Math.max(prev - 1, 1))
-                      }
+                      onClick={handlePreviousPage}
                       disabled={currentPage === 1}
-                      className="p-1.5 md:p-2 rounded-lg hover:bg-white text-gray-600 disabled:opacity-40"
+                      className="p-1.5 md:p-2 rounded-lg hover:bg-white text-gray-600 disabled:opacity-40 disabled:cursor-not-allowed"
                       title="Previous Page"
                     >
                       <ChevronLeft size={18} />
                     </button>
 
+                    {/* Current Page */}
                     <span className="px-3 text-sm font-semibold text-gray-700">
-                      Page {currentPage}
+                      Page {currentPage} of {totalPages}
                     </span>
 
+                    {/* Next Button */}
                     <button
-                      onClick={() => setCurrentPage((prev) => prev + 1)}
-                      className="p-1.5 md:p-2 rounded-lg hover:bg-white text-gray-600"
+                      onClick={handleNextPage}
+                      disabled={currentPage >= totalPages}
+                      className="p-1.5 md:p-2 rounded-lg hover:bg-white text-gray-600 disabled:opacity-40 disabled:cursor-not-allowed"
                       title="Next Page"
                     >
                       <ChevronRight size={18} />
                     </button>
+
                   </div>
                 </div>
               )}
+
             </div>
           </div>
         </main>
