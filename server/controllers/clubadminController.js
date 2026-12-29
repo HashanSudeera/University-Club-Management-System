@@ -9,6 +9,7 @@ import { recalculateClubGamification } from "../utils/clubGamification.js";
 
 import { ROLES } from "../rbac/ability.js";
 import getNextSequence from "../utils/generateId.js";
+import { notifyClubMembers } from "../utils/notify.js";
 
 export const getAdminClub = async (req, res) => {
   try {
@@ -319,6 +320,15 @@ export const publishAnnouncement = async (req, res) => {
     announcement.publishedAt = new Date();
 
     await announcement.save();
+
+    notifyClubMembers(club._id, {
+      senderId: req.user.id,
+      type: "ANNOUNCEMENT",
+      title: `New Announcement: ${club.club_name}`,
+      message: announcement.title,
+      link: "/announcements",
+      referenceId: announcement._id,
+    });
 
     return res.status(200).json({
       success: true,

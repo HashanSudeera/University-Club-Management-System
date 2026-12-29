@@ -1,5 +1,6 @@
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { AuthProvider } from "./context/AuthContext";
+import { NotificationProvider } from "./context/NotificationContext";
 import { Toaster } from "react-hot-toast";
 import { AppAbilityProvider } from "./rbac/AbilityContext";
 import "./index.css";
@@ -37,7 +38,8 @@ function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
-        <AppAbilityProvider>
+        <NotificationProvider>
+          <AppAbilityProvider>
           {/* Global Toast Notification Container */}
           <Toaster
             position="top-right"
@@ -279,6 +281,7 @@ function App() {
             />
           </Routes>
         </AppAbilityProvider>
+        </NotificationProvider>
       </AuthProvider>
     </BrowserRouter>
   );

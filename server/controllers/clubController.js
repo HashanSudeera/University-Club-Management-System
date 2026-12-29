@@ -16,6 +16,11 @@ import {
   toClubCommentSubject,
   CLUB_ROLES,
 } from "../rbac/ability.js";
+import {
+  createAndEmitNotification,
+  notifyClubMembers,
+  notifyRole,
+} from "../utils/notify.js";
 import mongoose from "mongoose";
 
 /** GET: http://localhost:4000/api/clubs/my-clubs
@@ -438,6 +443,16 @@ export const createClub = async (req, res) => {
     club.membership.push(membership._id);
     await club.save();
 
+    notifyRole("Uni Admin", {
+      senderId: adminId,
+      clubId: club._id,
+      type: "ADMIN_REQUEST",
+      title: "New Club Approval Request",
+      message: `"${club.club_name}" (${club.category}) was submitted for review.`,
+      link: "/ClubadminRequest",
+      referenceId: club._id,
+    });
+
     return res.status(201).json({
       success: true,
       message: "Club created successfully and sent for approval.",
@@ -496,6 +511,16 @@ export const resubmitClub = async (req, res) => {
     club.status = "pending";
 
     await club.save();
+
+    notifyRole("Uni Admin", {
+      senderId: req.user.id,
+      clubId: club._id,
+      type: "ADMIN_REQUEST",
+      title: "Club Resubmitted for Approval",
+      message: `"${club.club_name}" was updated and resubmitted for review.`,
+      link: "/ClubadminRequest",
+      referenceId: club._id,
+    });
 
     return res.status(200).json({
       success: true,
@@ -827,6 +852,15 @@ export const uploadClubPost = async (req, res) => {
     await club.save();
 
     const clubGamification = await recalculateClubGamification(club._id);
+
+    notifyClubMembers(club._id, {
+      senderId: req.user?.id,
+      type: "CLUB_POST",
+      title: `New Post in ${club.club_name}`,
+      message: newPost.post_title,
+      link: `/club/${club.club_id || club._id}`,
+      referenceId: newPost._id,
+    });
 
     // 5. Send response
     res.status(201).json({
@@ -1205,6 +1239,20 @@ export const updateClubMemberRole = async (req, res) => {
     await membership.save();
     await membership.populate("user_id", "user_id firstName lastName email academicYear xp tier profilePhoto createdAt");
 
+    const targetMemberId = membership.user_id?._id || membership.user_id;
+    if (targetMemberId && String(targetMemberId) !== String(req.user?.id)) {
+      createAndEmitNotification({
+        recipientId: targetMemberId,
+        senderId: req.user?.id,
+        clubId: club._id,
+        type: "PROMOTION",
+        title: `Role Updated in ${club.club_name}`,
+        message: `Your role in "${club.club_name}" is now ${club_role}.`,
+        link: `/club/${club.club_id || club._id}`,
+        referenceId: club._id,
+      }).catch((err) => console.error("Role promotion notify error:", err));
+    }
+
     res.status(200).json({
       success: true,
       message: `Member role updated to ${club_role}`,
@@ -1350,6 +1398,26 @@ export const joinClub = async (req, res) => {
       "user_id",
       "user_id firstName lastName email academicYear xp tier profilePhoto createdAt"
     );
+
+    if (club.createdBy && String(club.createdBy) !== String(req.user.id)) {
+      const joinerName = [
+        updatedMembership?.user_id?.firstName,
+        updatedMembership?.user_id?.lastName,
+      ]
+        .filter(Boolean)
+        .join(" ") || "A new student";
+
+      createAndEmitNotification({
+        recipientId: club.createdBy,
+        senderId: req.user.id,
+        clubId: club._id,
+        type: "CLUB_JOIN",
+        title: `New Member in ${club.club_name}`,
+        message: `${joinerName} joined your club.`,
+        link: `/club/${club.club_id || club._id}`,
+        referenceId: club._id,
+      }).catch((err) => console.error("Join club notify error:", err));
+    }
 
     res.status(201).json({
       success: true,

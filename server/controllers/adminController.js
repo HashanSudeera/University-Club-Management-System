@@ -5,6 +5,10 @@ import Membership from "../models/Membership.js";
 import ClubPost from "../models/ClubPost.js";
 import Announcement from "../models/Announcement.js";
 import { getGlobalRankStats } from "../utils/gamification.js";
+import {
+  createAndEmitNotification,
+  notifyUsers,
+} from "../utils/notify.js";
 
 // Get User Statistics
 export const getUserStats = async (req, res) => {
@@ -122,6 +126,19 @@ export const approveClubRequest = async (req, res) => {
       });
     }
 
+    if (club.createdBy) {
+      createAndEmitNotification({
+        recipientId: club.createdBy,
+        senderId: req.user?.id,
+        clubId: club._id,
+        type: "CLUB_APPROVED",
+        title: "Club Approved! 🎉",
+        message: `Your club "${club.club_name}" has been approved and is now verified and live.`,
+        link: `/club/${club.club_id || club._id}`,
+        referenceId: club._id,
+      }).catch((err) => console.error("Approval notify error:", err));
+    }
+
     return res.status(200).json({
       success: true,
       message: "Club approved successfully",
@@ -161,6 +178,19 @@ export const rejectClubRequest = async (req, res) => {
         success: false,
         message: "Pending club request not found",
       });
+    }
+
+    if (club.createdBy) {
+      createAndEmitNotification({
+        recipientId: club.createdBy,
+        senderId: req.user?.id,
+        clubId: club._id,
+        type: "CLUB_REJECTED",
+        title: "Club Request Rejected",
+        message: `Your club "${club.club_name}" was rejected. You can edit and resubmit it from your dashboard.`,
+        link: "/dashboard",
+        referenceId: club._id,
+      }).catch((err) => console.error("Rejection notify error:", err));
     }
 
     return res.status(200).json({
@@ -224,6 +254,21 @@ export const toggleClubVisibility = async (req, res) => {
     club.isVisible = nextVisible;
     await club.save();
 
+    if (club.createdBy) {
+      createAndEmitNotification({
+        recipientId: club.createdBy,
+        senderId: req.user?.id,
+        clubId: club._id,
+        type: "CLUB_VISIBILITY",
+        title: nextVisible ? "Club Visible Again" : "Club Hidden by Admin",
+        message: nextVisible
+          ? `"${club.club_name}" is now visible again on Club Explore and Rankings.`
+          : `"${club.club_name}" has been temporarily hidden from Club Explore and Rankings.`,
+        link: `/club/${club.club_id || club._id}`,
+        referenceId: club._id,
+      }).catch((err) => console.error("Visibility notify error:", err));
+    }
+
     return res.status(200).json({
       success: true,
       message: nextVisible
@@ -258,6 +303,13 @@ export const deleteClubByAdmin = async (req, res) => {
     }
 
     const clubName = club.club_name;
+    const memberDocs = await Membership.find({ club_id: club._id })
+      .select("user_id")
+      .lean();
+    const affectedUserIds = [
+      ...(club.createdBy ? [club.createdBy] : []),
+      ...memberDocs.map((m) => m.user_id),
+    ];
 
     await Promise.all([
       Membership.deleteMany({ club_id: club._id }),
@@ -271,6 +323,14 @@ export const deleteClubByAdmin = async (req, res) => {
     ]);
 
     await Club.findByIdAndDelete(club._id);
+
+    notifyUsers(affectedUserIds, {
+      senderId: req.user?.id,
+      type: "CLUB_DELETED",
+      title: "Club Removed",
+      message: `The club "${clubName}" has been removed by the University Admin.`,
+      link: "/dashboard",
+    });
 
     return res.status(200).json({
       success: true,

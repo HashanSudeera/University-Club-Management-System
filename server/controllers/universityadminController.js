@@ -2,6 +2,7 @@ import Announcement from "../models/Announcement.js";
 import AnnouncementRead from "../models/AnnouncementRead.js";
 import Club from "../models/ClubPage.js";
 import getNextSequence from "../utils/generateId.js";
+import { notifyAllUsers } from "../utils/notify.js";
 
 
 // CREATE GLOBAL ANNOUNCEMENT
@@ -36,6 +37,17 @@ export const createGlobalAnnouncement = async (req, res) => {
       publishedAt:
         announcementStatus === "published" ? new Date() : null
     });
+
+    if (announcementStatus === "published") {
+      notifyAllUsers({
+        senderId: req.user.id,
+        type: "ANNOUNCEMENT",
+        title: "New University Announcement",
+        message: announcement.title,
+        link: "/announcements",
+        referenceId: announcement._id,
+      });
+    }
 
     return res.status(201).json({
       success: true,
@@ -130,6 +142,7 @@ export const updateGlobalAnnouncement = async (req, res) => {
         });
       }
 
+      const wasPublished = announcement.status === "published";
       announcement.status = status;
 
       if (status === "published" && !announcement.publishedAt) {
@@ -139,6 +152,25 @@ export const updateGlobalAnnouncement = async (req, res) => {
       if (status === "draft") {
         announcement.publishedAt = null;
       }
+
+      await announcement.save();
+
+      if (!wasPublished && status === "published") {
+        notifyAllUsers({
+          senderId: req.user.id,
+          type: "ANNOUNCEMENT",
+          title: "New University Announcement",
+          message: announcement.title,
+          link: "/announcements",
+          referenceId: announcement._id,
+        });
+      }
+
+      return res.status(200).json({
+        success: true,
+        message: "Announcement updated successfully.",
+        announcement
+      });
     }
 
     await announcement.save();
