@@ -22,7 +22,28 @@ const EventRegisterSchema = new mongoose.Schema(
     ticket_path: {
       type: String,
     },
-    // 🛡️ Attendance & Anti-Duplicate Check
+        ticket_path: {
+      type: String,
+    },
+    // 🌟 Organizing Crew Application & Admin Approval
+    participationRole: {
+      type: String,
+      enum: ["Normal Member", "Organizing Crew"],
+      default: "Normal Member",
+    },
+    crewStatus: {
+      type: String,
+      enum: ["none", "pending", "approved", "rejected"],
+      default: "none",
+    },
+    crewTitle: {
+      type: String,
+      trim: true,
+      default: "",
+    },
+    
+    
+    // Attendance & Anti-Duplicate Check
     checkedIn: {
       type: Boolean,
       default: false,

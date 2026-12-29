@@ -22,7 +22,13 @@ export const findEventByIdentifier = async (identifier) => {
   return Event.findOne(query);
 };
 
-export const performEventRegistration = async (eventIdentifier, userId, addons = {}) => {
+export const performEventRegistration = async (
+  eventIdentifier,
+  userId,
+  addons = {},
+  participationRole = "Normal Member",
+  crewTitle = ""
+) => {
   const existingEvent = await findEventByIdentifier(eventIdentifier);
   if (!existingEvent) {
     return { status: 404, body: { success: false, message: "Event not found" } };
@@ -54,11 +60,24 @@ export const performEventRegistration = async (eventIdentifier, userId, addons =
 
   const eventReg_id = await getNextSequence("eventReg_id", "REG");
 
+  // Always enforce pending status for Organizing Crew applications (requires Club Admin approval)
+  const normalizedRole =
+    participationRole === "Organizing Crew" ? "Organizing Crew" : "Normal Member";
+  const initialCrewStatus =
+    normalizedRole === "Organizing Crew" ? "pending" : "none";
+  const sanitizedCrewTitle =
+    normalizedRole === "Organizing Crew"
+      ? String(crewTitle || "").trim().slice(0, 60)
+      : "";
+
   const newRegistration = new EventRegister({
     eventReg_id,
     user_id: userId,
     event_id: existingEvent._id,
     addons: addons || {},
+    participationRole: normalizedRole,
+    crewStatus: initialCrewStatus,
+    crewTitle: sanitizedCrewTitle,
   });
 
   const user = await User.findById(userId).select("firstName lastName").lean();
@@ -101,7 +120,7 @@ export const performEventRegistration = async (eventIdentifier, userId, addons =
 
 export const registerForEvent = async (req, res) => {
   try {
-    const { event_id, addons } = req.body || {};
+    const { event_id, addons, participationRole, crewTitle } = req.body || {};
     const eventIdentifier = req.params.eventId || event_id;
 
     if (!eventIdentifier) {
@@ -111,7 +130,13 @@ export const registerForEvent = async (req, res) => {
       });
     }
 
-    const result = await performEventRegistration(eventIdentifier, req.user.id, addons);
+    const result = await performEventRegistration(
+      eventIdentifier,
+      req.user.id,
+      addons,
+      participationRole,
+      crewTitle
+    );
     return res.status(result.status).json(result.body);
   } catch (error) {
     return res.status(500).json({
@@ -349,6 +374,92 @@ export const toggleCheckInManual = async (req, res) => {
       success: true,
       message: registration.checkedIn ? "Attendee marked as checked in" : "Check-in reversed",
       registration,
+    });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+// ==========================================
+// 7. APPROVE OR REJECT ORGANIZING CREW (CLUB ADMIN ONLY)
+// ==========================================
+export const updateCrewApproval = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { crewStatus, crewTitle } = req.body || {};
+
+    if (!["approved", "rejected", "pending"].includes(crewStatus)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid crew status. Must be 'approved', 'rejected', or 'pending'.",
+      });
+    }
+
+    const registration = await EventRegister.findById(id)
+      .populate("user_id", "firstName lastName email academicYear address profilePhoto")
+      .populate("event_id");
+
+    if (!registration) {
+      return res.status(404).json({ success: false, message: "Registration not found" });
+    }
+
+    const eventForCheck = registration.event_id;
+    const ability = req.ability || defineAbilityFor(req.user);
+    if (eventForCheck && !ability.can("manageParticipants", toEventSubject(eventForCheck))) {
+      return res.status(403).json({
+        success: false,
+        message: "Access denied. Only the organizing Club Admin or University Admin can approve committee members.",
+      });
+    }
+
+    registration.participationRole = "Organizing Crew";
+    registration.crewStatus = crewStatus;
+    if (typeof crewTitle === "string") {
+      registration.crewTitle = crewTitle.trim().slice(0, 60);
+    }
+
+    await registration.save();
+
+    return res.status(200).json({
+      success: true,
+      message:
+        crewStatus === "approved"
+          ? `${registration.user_id?.firstName || "Member"} approved for the Organizing Committee!`
+          : crewStatus === "rejected"
+          ? "Organizing Crew request declined."
+          : "Crew status reset to pending.",
+      registration,
+    });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+// ==========================================
+// 8. GET APPROVED ORGANIZING COMMITTEE (ALL MEMBERS)
+// ==========================================
+export const getOrganizingCommittee = async (req, res) => {
+  try {
+    const { eventId } = req.params;
+    const event = await findEventByIdentifier(eventId);
+    if (!event) {
+      return res.status(404).json({ success: false, message: "Event not found" });
+    }
+
+    // Only return Club Admin-approved committee members with safe public fields
+    const committee = await EventRegister.find({
+      event_id: event._id,
+      participationRole: "Organizing Crew",
+      crewStatus: "approved",
+    })
+      .populate("user_id", "firstName lastName academicYear profilePhoto")
+      .select("eventReg_id user_id participationRole crewStatus crewTitle createdAt")
+      .sort({ updatedAt: 1 });
+
+    return res.status(200).json({
+      success: true,
+      count: committee.length,
+      data: committee,
     });
   } catch (error) {
     return res.status(500).json({ success: false, message: error.message });
