@@ -31,6 +31,7 @@ import ImageUploadModal from '../components/ImageUploadModal';
 import MemberTierCard, { TierBadge } from '../components/MemberTierCard';
 import ClubTierBadge from '../components/ClubTierBadge';
 import UserAvatar from '../components/UserAvatar';
+import { getAnnouncementTheme } from '../utils/announcementTheme';
 import { useAbility } from '@casl/react';
 import { useAuth } from '../context/AuthContext';
 import {
@@ -43,6 +44,9 @@ import {
 const API_BASE_URL = 'http://localhost:4000';
 
 const DEFAULT_SECTION_ORDER = ['announcements', 'events', 'activities', 'members'];
+
+const SECTION_SCROLL_AREA_CLASS =
+  'space-y-4 overflow-y-auto pr-1.5 [scrollbar-width:thin] [scrollbar-color:#cbd5e1_transparent] [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:bg-slate-100 [&::-webkit-scrollbar-track]:rounded-full [&::-webkit-scrollbar-thumb]:bg-slate-300 [&::-webkit-scrollbar-thumb]:rounded-full hover:[&::-webkit-scrollbar-thumb]:bg-slate-400';
 
 const normalizeSectionOrder = (rawOrder) => {
   if (!Array.isArray(rawOrder)) return DEFAULT_SECTION_ORDER;
@@ -723,7 +727,11 @@ function ClubPage() {
     );
   }
 
-  const announcements = club.announcement || [];
+  const announcements = [...(club.announcement || [])].sort(
+    (a, b) =>
+      new Date(b.publishedAt || b.createdAt || 0) -
+      new Date(a.publishedAt || a.createdAt || 0)
+  );
   const events = club.event || [];
   const activities = [...(club.club_post || [])].sort(
     (a, b) => new Date(b.publish_date || b.createdAt || 0) - new Date(a.publish_date || a.createdAt || 0)
@@ -899,37 +907,51 @@ function ClubPage() {
               <p className="text-gray-400 text-xs">No announcements posted yet.</p>
             </div>
           ) : (
-            <div className="space-y-4">
-              {announcements.map((item) => (
-                <div
-                  key={item._id}
-                  className="p-4 rounded-xl border border-gray-100 bg-[#fafbfd] hover:border-gray-200 transition-colors"
-                >
-                  <div className="flex items-center justify-between gap-2 mb-2">
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={`text-[10px] font-bold px-2 py-0.5 rounded ${
-                          item.priority === 'URGENT'
-                            ? 'bg-red-500 text-white'
-                            : 'bg-blue-100 text-blue-600'
-                        }`}
+            <div className={`${SECTION_SCROLL_AREA_CLASS} max-h-[360px]`}>
+              {announcements.map((item) => {
+                const theme = getAnnouncementTheme(item.category, item.priority);
+                const CategoryIcon = theme.Icon;
+
+                return (
+                  <div
+                    key={item._id}
+                    className={`p-4 rounded-xl border transition-colors ${theme.cardClass}`}
+                  >
+                    <div className="flex items-start gap-3">
+                      <div
+                        className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 mt-0.5 ${theme.iconBoxClass}`}
                       >
-                        {item.priority || 'UPDATE'}
-                      </span>
-                      <span className="text-[11px] text-gray-400">
-                        {item.createdAt ? new Date(item.createdAt).toLocaleDateString() : 'Recent'}
-                      </span>
+                        <CategoryIcon className="w-4 h-4" />
+                      </div>
+
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center justify-between gap-2 mb-1.5">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span
+                              className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded ${theme.badgeClass}`}
+                            >
+                              <CategoryIcon className="w-3 h-3" />
+                              {item.category || theme.label}
+                            </span>
+                            <span className="text-[11px] text-gray-500 font-medium">
+                              {item.publishedAt || item.createdAt
+                                ? new Date(item.publishedAt || item.createdAt).toLocaleDateString()
+                                : 'Recent'}
+                            </span>
+                          </div>
+                        </div>
+
+                        <h3 className="text-sm font-bold text-[#0b1b32] mb-1">
+                          {item.title || 'Announcement'}
+                        </h3>
+                        <p className="text-xs text-gray-600 leading-relaxed">
+                          {item.content || item.message || item.description}
+                        </p>
+                      </div>
                     </div>
                   </div>
-
-                  <h3 className="text-sm font-bold text-[#0b1b32] mb-1">
-                    {item.title || 'Announcement'}
-                  </h3>
-                  <p className="text-xs text-gray-500 leading-relaxed">
-                    {item.content || item.message || item.description}
-                  </p>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -969,7 +991,7 @@ function ClubPage() {
               <p className="text-gray-400 text-xs">No upcoming events scheduled.</p>
             </div>
           ) : (
-            <div className="space-y-4">
+            <div className={`${SECTION_SCROLL_AREA_CLASS} max-h-[312px]`}>
               {events.map((event) => {
                 const eventDate = event.date ? new Date(event.date) : null;
                 const month = eventDate

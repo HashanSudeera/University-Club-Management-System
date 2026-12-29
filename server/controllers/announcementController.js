@@ -3,6 +3,7 @@ import Membership from "../models/Membership.js";
 import Announcement from "../models/Announcement.js";
 import AnnouncementRead from "../models/AnnouncementRead.js";
 import Club from "../models/ClubPage.js";
+import { toAnnouncementSubject } from "../rbac/ability.js";
 
 // Helper: Find an announcement visible to this user
 const findVisibleAnnouncement = async (req, announcementId) => {
@@ -33,10 +34,10 @@ const findVisibleAnnouncement = async (req, announcementId) => {
     return null;
   }
 
-  // Allow a Club Admin to access announcements from their own club
+  // Allow Uni Admin or the Club Admin of this club to access the announcement
   if (
-    userRole === "Club Admin" &&
-    club.clubadmin_id === customUserId
+    userRole === "Uni Admin" ||
+    (userRole === "Club Admin" && club.clubadmin_id === customUserId)
   ) {
     return announcement;
   }
@@ -62,36 +63,9 @@ export const getMyClubAnnouncements = async (req, res) => {
     const userRole = req.user.role;
     const customUserId = req.user.user_id;
 
-    // 1. Get clubs joined by the logged-in user
-    const memberships = await Membership.find({
-      user_id: userId,
-    })
-      .populate("club_id", "club_id club_name")
-      .lean();
+    const isUniAdmin = userRole === "Uni Admin";
 
-    const joinedClubIds = memberships
-      .map((membership) => membership.club_id?.club_id)
-      .filter(Boolean);
-
-    // 2. Get clubs managed by this Club Admin
-    let adminClubIds = [];
-
-    if (userRole === "Club Admin") {
-      const adminClubs = await Club.find({
-        clubadmin_id: customUserId,
-      })
-        .select("club_id")
-        .lean();
-
-      adminClubIds = adminClubs.map((club) => club.club_id);
-    }
-
-    // 3. Combine joined clubs and administered clubs
-    const visibleClubIds = [
-      ...new Set([...joinedClubIds, ...adminClubIds]),
-    ];
-
-    // 4. Get published global announcements
+    // 1. Get published global announcements
     const globalAnnouncements = await Announcement.find({
       announcement_type: "global",
       status: "published",
@@ -99,25 +73,74 @@ export const getMyClubAnnouncements = async (req, res) => {
       .sort({ publishedAt: -1, createdAt: -1 })
       .lean();
 
-    // 5. Get published announcements from visible clubs
+    // 2. Get published club announcements
+    // Uni Admin sees all published club announcements without needing to join clubs.
     let clubAnnouncements = [];
 
-    if (visibleClubIds.length > 0) {
+    if (isUniAdmin) {
       clubAnnouncements = await Announcement.find({
         announcement_type: "club",
-        club_id: { $in: visibleClubIds },
-        status: "published",
       })
         .sort({ publishedAt: -1, createdAt: -1 })
         .lean();
+    } else {
+      // Get clubs joined by the logged-in user
+      const memberships = await Membership.find({
+        user_id: userId,
+      })
+        .populate("club_id", "club_id club_name")
+        .lean();
+
+      const joinedClubIds = memberships
+        .map((membership) => membership.club_id?.club_id)
+        .filter(Boolean);
+
+      // Get clubs managed by this Club Admin
+      let adminClubIds = [];
+
+      if (userRole === "Club Admin") {
+        const adminClubs = await Club.find({
+          clubadmin_id: customUserId,
+        })
+          .select("club_id")
+          .lean();
+
+        adminClubIds = adminClubs.map((club) => club.club_id);
+      }
+
+      // Combine joined clubs and administered clubs
+      const visibleClubIds = [
+        ...new Set([...joinedClubIds, ...adminClubIds]),
+      ];
+
+      if (visibleClubIds.length > 0) {
+        clubAnnouncements = await Announcement.find({
+          announcement_type: "club",
+          club_id: { $in: visibleClubIds },
+          status: "published",
+        })
+          .sort({ publishedAt: -1, createdAt: -1 })
+          .lean();
+      }
     }
 
-    // 6. Get club names
-    const clubs = await Club.find({
-      club_id: { $in: visibleClubIds },
-    })
-      .select("club_id club_name")
-      .lean();
+    // 3. Get club names for the fetched club announcements
+    const announcementClubIds = [
+      ...new Set(
+        clubAnnouncements
+          .map((announcement) => announcement.club_id)
+          .filter(Boolean)
+      ),
+    ];
+
+    const clubs =
+      announcementClubIds.length > 0
+        ? await Club.find({
+            club_id: { $in: announcementClubIds },
+          })
+            .select("club_id club_name")
+            .lean()
+        : [];
 
     const clubNameMap = new Map(
       clubs.map((club) => [
@@ -221,6 +244,16 @@ export const markAnnouncementRead = async (req, res) => {
       });
     }
 
+    if (
+      req.ability &&
+      !req.ability.can("trackRead", toAnnouncementSubject(announcement))
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: "Your role does not track read status for this announcement.",
+      });
+    }
+
     // Create a read record if one does not already exist
     const readRecord = await AnnouncementRead.findOneAndUpdate(
       {
@@ -273,6 +306,16 @@ export const markAnnouncementUnread = async (req, res) => {
       return res.status(404).json({
         success: false,
         message: "Announcement not found or access denied.",
+      });
+    }
+
+    if (
+      req.ability &&
+      !req.ability.can("trackRead", toAnnouncementSubject(announcement))
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: "Your role does not track read status for this announcement.",
       });
     }
 

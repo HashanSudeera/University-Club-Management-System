@@ -1,7 +1,7 @@
 
 import express from "express";
 
-import { verifyToken } from "../middleware/authMiddleware.js";
+import { verifyToken, authorize } from "../middleware/authMiddleware.js";
 
 import {
   getMyClubAnnouncements,
@@ -15,6 +15,7 @@ const router = express.Router();
 router.get(
   "/my-clubs",
   verifyToken,
+  authorize("read", "Announcement"),
   getMyClubAnnouncements
 );
 
@@ -22,6 +23,7 @@ router.get(
 router.put(
   "/:announcementId/read",
   verifyToken,
+  authorize("trackRead", "Announcement"),
   markAnnouncementRead
 );
 
@@ -29,6 +31,7 @@ router.put(
 router.delete(
   "/:announcementId/read",
   verifyToken,
+  authorize("trackRead", "Announcement"),
   markAnnouncementUnread
 );
 

@@ -2,6 +2,7 @@ import Club from "../models/ClubPage.js";
 import Membership from "../models/Membership.js"; 
 import Event from "../models/Event.js"; 
 import Announcement from "../models/Announcement.js"; 
+import AnnouncementRead from "../models/AnnouncementRead.js";
 import ClubPost from "../models/ClubPost.js"; 
 import mongoose from 'mongoose';
 import { recalculateClubGamification } from "../utils/clubGamification.js";
@@ -314,28 +315,19 @@ export const deleteAnnouncement = async (req, res) => {
       });
     }
 
-    // Allow deletion only of published announcements
-    if (announcement.status !== "published") {
-      return res.status(400).json({
-        success: false,
-        message: "Only published announcements can be deleted."
-      });
-    }
-
-    // Delete the announcement
-    await Announcement.deleteOne({
-      _id: announcement._id
-    });
-
-    // Remove the announcement reference from the club
-    await Club.updateOne(
-      { _id: club._id },
-      { $pull: { announcement: announcement._id } }
-    );
+    // Delete related read tracking records and the announcement
+    await Promise.all([
+      AnnouncementRead.deleteMany({ announcement: announcement._id }),
+      Announcement.deleteOne({ _id: announcement._id }),
+      Club.updateOne(
+        { _id: club._id },
+        { $pull: { announcement: announcement._id } }
+      )
+    ]);
 
     return res.status(200).json({
       success: true,
-      message: "Published announcement deleted successfully."
+      message: "Announcement deleted successfully."
     });
 
   } catch (error) {
