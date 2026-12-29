@@ -20,7 +20,7 @@ export const AuthProvider = ({ children }) => {
           email: res.data.user.email,
           user: res.data.user
         });
-      } catch (error) {
+      } catch {
         setAuth(null);
       } finally {
         setLoading(false);
@@ -36,4 +36,5 @@ export const AuthProvider = ({ children }) => {
   );
 };
 
+// eslint-disable-next-line react-refresh/only-export-components
 export const useAuth = () => useContext(AuthContext);

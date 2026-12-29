@@ -1,7 +1,6 @@
-
-import React, { useState, useEffect, useMemo } from "react";
-import { Link } from "react-router-dom";
-
+import React, { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
+import axios from 'axios';
 import {
   Image as ImageIcon,
   Search,
@@ -268,7 +267,10 @@ const ClubExplore = () => {
                     title="Filter Options"
                     aria-expanded={isFilterOpen}
                   >
-                    <SlidersHorizontal size={20} />
+                    <SlidersHorizontal size={18} />
+                    <span className="hidden sm:inline">
+                      {sortOrder === 'newest' ? 'Newest' : 'A–Z'}
+                    </span>
                   </button>
                 </div>
               </div>

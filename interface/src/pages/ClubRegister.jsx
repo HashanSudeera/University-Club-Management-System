@@ -1,3 +1,6 @@
+import React from 'react';
+import TopNavbar from '../components/Dashboard/TopNavbar';
+import SideNavbar from '../components/Dashboard/SideNavbar';
 
 import React, { useState, useEffect } from "react";
 import axios from "axios";
@@ -116,8 +119,8 @@ function ClubRegister() {
   };
 
   return (
-    <div className="min-h-screen bg-blue-50">
-      <Navbar />
+    <div>
+      <TopNavbar />
 
       <div className="flex flex-1">
         <SideNavbar />

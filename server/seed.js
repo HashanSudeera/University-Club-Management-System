@@ -10,6 +10,7 @@ import Event from './models/Event.js';
 import EventRegister from './models/EventRegister.js';
 import Announcement from './models/Announcement.js';
 import Notification from './models/Notification.js';
+import OTP from './models/OTP.js';
 import Counter from './models/Counter.js';
 import { MONGO_URL } from './config.js'; 
 
@@ -21,9 +22,16 @@ const seedDatabase = async () => {
 
     // 1. Clear existing collections
     await Promise.all([
-      User.deleteMany({}), Membership.deleteMany({}), Club.deleteMany({}),
-      ClubPost.deleteMany({}), Event.deleteMany({}), EventRegister.deleteMany({}),
-      Announcement.deleteMany({}), Notification.deleteMany({}), Counter.deleteMany({}) 
+      User.deleteMany({}),
+      Membership.deleteMany({}),
+      Club.deleteMany({}),
+      ClubPost.deleteMany({}),
+      Event.deleteMany({}),
+      EventRegister.deleteMany({}),
+      Announcement.deleteMany({}),
+      Notification.deleteMany({}),
+      OTP.deleteMany({}),
+      Counter.deleteMany({})
     ]);
     console.log('Existing data and custom ID counters cleared.');
 
@@ -31,7 +39,9 @@ const seedDatabase = async () => {
     const hashedPassword = await bcrypt.hash('Ict@12345', 10); 
 
     // 2. Generate Custom IDs for 9 Dummy Users
-    const uIds = await Promise.all(Array.from({ length: 9 }).map(() => getNextSequence('user_id', 'USR')));
+    const uIds = await Promise.all(
+      Array.from({ length: 9 }).map(() => getNextSequence('user_id', 'USR'))
+    );
 
     // 3. Create 9 Dummy Users (1 Uni Admin, 3 Club Admins, 5 Club Members)
     const createdUsers = await User.create([
@@ -92,16 +102,35 @@ const seedDatabase = async () => {
     const c2 = await getNextSequence('club_id', 'CLB');
     
     const createdClubs = await Club.create([
-      // clubadmin_id is now defined as a String in the schema[cite: 11]
-      { club_id: c1, club_name: 'Robotics Society', category: 'Technology', status: 'aprove', clubadmin_id: ca1.user_id },
-      { club_id: c2, club_name: 'Chess Club', category: 'Sports', status: 'aprove', clubadmin_id: ca2.user_id }
+      {
+        club_id: c1,
+        club_name: 'Robotics Society',
+        clubadmin_id: ca1.user_id,
+        category: 'Technology',
+        description: 'A community for students passionate about robotics, embedded systems, and automation.',
+        logo_path: 'https://example.com/logos/robotics-logo.png',
+        banner_path: 'https://example.com/banners/robotics-banner.jpg',
+        createdBy: uniAdmin._id,
+        status: 'approved'
+      },
+      {
+        club_id: c2,
+        club_name: 'Chess Club',
+        clubadmin_id: ca2.user_id,
+        category: 'Sports',
+        description: 'Weekly chess tournaments, strategy workshops, and inter-university competitions.',
+        logo_path: 'https://example.com/logos/chess-logo.png',
+        banner_path: 'https://example.com/banners/chess-banner.jpg',
+        createdBy: uniAdmin._id,
+        status: 'approved'
+      }
     ]);
     const [techClub, sportsClub] = createdClubs;
 
     // 5. Generate IDs & Create Cross-Relationships (Memberships)
     const membershipsData = [
-      { membership_id: await getNextSequence('membership_id', 'MEM'), user_id: ca1._id, club_id: techClub._id, club_role: 'President' },
-      { membership_id: await getNextSequence('membership_id', 'MEM'), user_id: ca2._id, club_id: sportsClub._id, club_role: 'President' },
+      { membership_id: await getNextSequence('membership_id', 'MEM'), user_id: ca1._id, club_id: techClub._id, club_role: 'Member' },
+      { membership_id: await getNextSequence('membership_id', 'MEM'), user_id: ca2._id, club_id: sportsClub._id, club_role: 'Member' },
       { membership_id: await getNextSequence('membership_id', 'MEM'), user_id: ca3._id, club_id: techClub._id, club_role: 'Secretary' },
       { membership_id: await getNextSequence('membership_id', 'MEM'), user_id: cm1._id, club_id: techClub._id, club_role: 'Member' },
       { membership_id: await getNextSequence('membership_id', 'MEM'), user_id: cm2._id, club_id: techClub._id, club_role: 'Member' },
@@ -114,11 +143,11 @@ const seedDatabase = async () => {
     // 6. Generate Events, Registrations, Announcements, Posts & Notifications
     const event = await Event.create({
       event_id: await getNextSequence('event_id', 'EVT'),
-      // club_id is now defined as a String in the Event schema[cite: 14]
       club_id: techClub.club_id,
       title: 'Annual Robotics Hackathon',
       date: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
       location: 'Main Hall',
+      poster_path: 'https://example.com/posters/hackathon-poster.jpg',
       capacity: 50,
       participants: [cm1._id, cm2._id],
       status: 'Ongoing',
@@ -126,13 +155,22 @@ const seedDatabase = async () => {
     });
 
     await EventRegister.create([
-      { eventReg_id: await getNextSequence('eventReg_id', 'REG'), user_id: cm1._id, addons: { tshirt_size: 'M' } },
-      { eventReg_id: await getNextSequence('eventReg_id', 'REG'), user_id: cm2._id, addons: { tshirt_size: 'L' } }
+      {
+        eventReg_id: await getNextSequence('eventReg_id', 'REG'),
+        user_id: cm1._id,
+        event_id: event._id,
+        addons: { tshirt_size: 'M' }
+      },
+      {
+        eventReg_id: await getNextSequence('eventReg_id', 'REG'),
+        user_id: cm2._id,
+        event_id: event._id,
+        addons: { tshirt_size: 'L' }
+      }
     ]);
 
     const announcement = await Announcement.create({
       announcement_id: await getNextSequence('announcement_id', 'ANN'),
-      // club_id is now defined as a String in the Announcement schema[cite: 10]
       club_id: techClub.club_id,
       title: 'Welcome to the New Semester!',
       description: 'Discover and join extracurricular activities.',
@@ -146,7 +184,7 @@ const seedDatabase = async () => {
       post_image: 'https://example.com/robotics.jpg'
     });
 
-    const notification = await Notification.create({
+    await Notification.create({
       notifi_id: await getNextSequence('notifi_id', 'NTF'),
       recipient: 'club',
       sender: uniAdmin._id,
@@ -158,12 +196,22 @@ const seedDatabase = async () => {
     });
 
     // 7. Update References for Clubs & Users
-    techClub.membership.push(createdMemberships[0]._id, createdMemberships[2]._id, createdMemberships[3]._id, createdMemberships[4]._id, createdMemberships[7]._id);
+    techClub.membership.push(
+      createdMemberships[0]._id,
+      createdMemberships[2]._id,
+      createdMemberships[3]._id,
+      createdMemberships[4]._id,
+      createdMemberships[7]._id
+    );
     techClub.event.push(event._id);
     techClub.announcement.push(announcement._id);
     techClub.club_post.push(post._id);
     
-    sportsClub.membership.push(createdMemberships[1]._id, createdMemberships[5]._id, createdMemberships[6]._id);
+    sportsClub.membership.push(
+      createdMemberships[1]._id,
+      createdMemberships[5]._id,
+      createdMemberships[6]._id
+    );
     
     await techClub.save();
     await sportsClub.save();

@@ -7,7 +7,15 @@ import {
   refreshToken,
   register,
   getProfile,
+  updateProfile,
+  getXpHistory,
+  getRankStats,
+  generate_OTP,
+  verifyOTP,
+  resetPassword,
 } from "../controllers/authController.js";
+
+import { sendOTPMail } from '../controllers/mailer.js';
 
 const router = express.Router();
 
@@ -16,6 +24,18 @@ router.post("/login", login);
 router.post("/logout", logout);
 router.get("/refresh", refreshToken);
 router.get("/me", verifyToken, getProfile);
+router.put("/me", verifyToken, updateProfile);
+router.get("/xp-history", verifyToken, getXpHistory);
+router.get("/rank-stats", getRankStats);
+
+//email verifications
+router.post("/generateOTP",generate_OTP);
+router.post("/verifyOTP",verifyOTP);
+
+router.put("/resetpwd",resetPassword);
+
+router.post('/sendOTPMail',sendOTPMail );
+
 
 
 export default router;

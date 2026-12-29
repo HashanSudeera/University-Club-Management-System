@@ -428,10 +428,46 @@ const ClubAdminDashboard = () => {
                       </div>
                     </div>
                   </div>
-                ))}
+                ) : displayUpcoming.length === 0 ? (
+                  <div className="py-6 text-center text-xs text-gray-400 font-medium">
+                    No upcoming events scheduled yet.
+                  </div>
+                ) : (
+                  displayUpcoming.map((event) => {
+                    const { month, date, time } = formatEventDate(event.date);
+                    return (
+                      <div 
+                        key={event._id} 
+                        onClick={() => navigate(`/events/${event._id}`)}
+                        className="flex gap-3.5 items-center p-2 rounded-xl hover:bg-blue-100/60 transition-all cursor-pointer group"
+                      >
+                        <div className="w-12 h-12 bg-blue-200/70 group-hover:bg-[#031428] rounded-xl flex flex-col items-center justify-center shrink-0 text-[#031428] group-hover:text-white transition-colors shadow-2xs">
+                          <span className="text-[10px] font-bold uppercase tracking-wider">{month}</span>
+                          <span className="text-lg font-extrabold leading-none mt-0.5">{date}</span>
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <h4 className="font-bold text-sm text-blue-950 group-hover:text-blue-700 transition-colors truncate">
+                            {event.title}
+                          </h4>
+                          <div className="flex items-center gap-1.5 text-blue-600 font-medium mt-0.5">
+                            <Clock size={11} className="shrink-0" />
+                            <span className="text-xs truncate">{time}</span>
+                            {event.location && (
+                              <span className="text-xs text-gray-400 truncate">• {event.location}</span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
               </div>
 
-              <button className="w-full mt-6 bg-[#031428] hover:bg-blue-900 text-white font-semibold py-3 rounded-xl transition-colors text-sm md:text-base shadow-sm">
+              {/* View Calendar Button */}
+              <button 
+                onClick={() => navigate('/eventcalendar')}
+                className="w-full mt-6 bg-[#031428] hover:bg-blue-900 text-white font-semibold py-3 rounded-xl transition-all text-sm shadow-sm active:scale-98 cursor-pointer"
+              >
                 View Calendar
               </button>
             </div>
