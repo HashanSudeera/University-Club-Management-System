@@ -512,10 +512,13 @@ export const resubmitClub = async (req, res) => {
   }
 };
 
-// Get all approved clubs for Explore Page
+// Get all approved & visible clubs for Explore Page
 export const getExploreClubs = async (req, res) => {
   try {
-    const clubs = await Club.find({ status: "approved" }).sort({
+    const clubs = await Club.find({
+      status: "approved",
+      isVisible: { $ne: false },
+    }).sort({
       createdAt: -1,
     });
 
@@ -552,6 +555,9 @@ export const getAllClubs = async (req, res) => {
     const filter = {};
     if (status !== "all") {
       filter.status = status;
+      if (status === "approved") {
+        filter.isVisible = { $ne: false };
+      }
     }
 
     if (category && category !== "All Categories") {
@@ -577,12 +583,19 @@ export const getAllClubs = async (req, res) => {
 
     const [clubs, total, categories] = await Promise.all([
       Club.find(filter)
-        .select("club_id club_name category description logo_path banner_path status membership gamificationScore clubTier scoreBreakdown createdAt")
+        .select("club_id club_name category description logo_path banner_path status isVisible membership gamificationScore clubTier scoreBreakdown createdAt")
         .sort(sortOption)
         .skip(skip)
         .limit(limitNum),
       Club.countDocuments(filter),
-      Club.distinct("category", status !== "all" ? { status } : {})
+      Club.distinct(
+        "category",
+        status !== "all"
+          ? status === "approved"
+            ? { status, isVisible: { $ne: false } }
+            : { status }
+          : {}
+      )
     ]);
 
     const refreshedStats = await Promise.all(
@@ -626,8 +639,11 @@ export const getAllClubs = async (req, res) => {
  */
 export const getClubLeaderboard = async (req, res) => {
   try {
-    const clubs = await Club.find({ status: "approved" })
-      .select("club_id club_name category description logo_path banner_path createdBy clubadmin_id membership gamificationScore clubTier scoreBreakdown createdAt")
+    const clubs = await Club.find({
+      status: "approved",
+      isVisible: { $ne: false },
+    })
+      .select("club_id club_name category description logo_path banner_path isVisible createdBy clubadmin_id membership gamificationScore clubTier scoreBreakdown createdAt")
       .lean();
 
     const refreshedStats = await Promise.all(

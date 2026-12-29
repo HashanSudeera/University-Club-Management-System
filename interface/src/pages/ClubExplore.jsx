@@ -7,10 +7,46 @@ import {
   SlidersHorizontal,
   ChevronLeft,
   ChevronRight,
+  Users,
 } from "lucide-react";
 
 import TopNavbar from "../components/Dashboard/TopNavbar.jsx";
 import SideNavbar from "../components/Dashboard/SideNavbar.jsx";
+import ClubTierBadge from "../components/ClubTierBadge.jsx";
+
+const API_BASE_URL = "http://localhost:4000";
+
+const getImageUrl = (path) => {
+  if (!path) return "";
+  if (
+    path.startsWith("http://") ||
+    path.startsWith("https://") ||
+    path.startsWith("data:") ||
+    path.startsWith("blob:")
+  ) {
+    return path;
+  }
+  return `${API_BASE_URL}${path.startsWith("/") ? path : `/${path}`}`;
+};
+
+const getImagePosition = (path) => {
+  const match = String(path || "").match(
+    /#pos=(\d+(?:\.\d+)?),(\d+(?:\.\d+)?)$/
+  );
+  return match ? `${match[1]}% ${match[2]}%` : "50% 50%";
+};
+
+const getInitials = (name = "") => {
+  const clean = String(name || "").trim();
+  if (!clean) return "C";
+  return clean
+    .split(/\s+/)
+    .map((p) => p[0])
+    .filter(Boolean)
+    .slice(0, 2)
+    .join("")
+    .toUpperCase();
+};
 
 const ClubExplore = () => {
   const [searchQuery, setSearchQuery] = useState("");
@@ -358,47 +394,106 @@ const ClubExplore = () => {
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 pt-2">
-                  {paginatedClubs.map((club) => (
-                    <Link
-                      to={`/club/${club.club_id || club._id}`}
-                      key={club._id}
-                      className="rounded-xl overflow-hidden shadow-sm hover:shadow-md transition-shadow flex flex-col bg-white border border-blue-100 group cursor-pointer"
-                    >
-                      {/* Club Image */}
-                      <div className="h-44 bg-[#899bb1] group-hover:bg-[#7a8da5] transition-colors flex items-center justify-center overflow-hidden">
-                        {club.logo_path ? (
-                          <img
-                            src={club.logo_path}
-                            alt={club.club_name}
-                            className="w-full h-full object-cover"
-                          />
-                        ) : (
-                          <ImageIcon
-                            size={60}
-                            className="text-[#031428]"
-                            strokeWidth={1.5}
-                          />
-                        )}
-                      </div>
+                  {paginatedClubs.map((club) => {
+                    const bannerSrc = club.banner_path || club.logo_path;
 
-                      {/* Club Details */}
-                      <div className="bg-[#031428] p-4 flex justify-between items-center min-h-20">
-                        <div className="pr-2 min-w-0">
-                          <h3 className="text-white text-base md:text-lg font-bold leading-tight group-hover:text-[#f0c05a] transition-colors">
-                            {club.club_name}
-                          </h3>
+                    return (
+                      <Link
+                        to={`/club/${club.club_id || club._id}`}
+                        key={club._id}
+                        className="rounded-2xl overflow-hidden shadow-sm hover:shadow-xl transition-all duration-300 hover:-translate-y-1 flex flex-col bg-[#031428] border border-blue-200/80 group cursor-pointer h-full"
+                      >
+                        {/* Club Banner + Diagonal Tier Ribbon */}
+                        <div className="h-40 bg-[#899bb1] relative overflow-hidden flex items-center justify-center shrink-0">
+                          {bannerSrc ? (
+                            <img
+                              src={getImageUrl(bannerSrc)}
+                              alt={`${club.club_name} banner`}
+                              style={{
+                                objectPosition: getImagePosition(bannerSrc),
+                              }}
+                              className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                            />
+                          ) : (
+                            <ImageIcon
+                              size={48}
+                              className="text-[#031428]/40"
+                              strokeWidth={1.5}
+                            />
+                          )}
 
-                          <p className="text-gray-300 text-xs md:text-sm line-clamp-1 mt-0.5">
+                          {/* Category Pill (Top-Left) */}
+                          {club.category && (
+                            <span className="absolute top-3 left-3 bg-[#f0c05a] text-[#031428] px-2.5 py-1 rounded-md text-[11px] font-bold shadow-sm z-10">
+                              {club.category}
+                            </span>
+                          )}
+
+                          {/* Tier Side Ribbon (Top-Right) */}
+                          <ClubTierBadge
+                            variant="ribbon"
+                            clubTier={club.clubTier}
+                            score={club.gamificationScore}
+                          />
+                        </div>
+
+                        {/* Overlapping Club Logo + Dark Navy Body */}
+                        <div className="px-4 pb-4 pt-0 flex-1 flex flex-col relative">
+                          <div className="flex items-end justify-between -mt-8 mb-3 relative z-10">
+                            <div className="w-16 h-16 rounded-full border-[3px] border-[#031428] bg-white shadow-lg overflow-hidden flex items-center justify-center shrink-0 ring-2 ring-[#f0c05a]/40 group-hover:ring-[#f0c05a] transition-all">
+                              {club.logo_path ? (
+                                <img
+                                  src={getImageUrl(club.logo_path)}
+                                  alt={`${club.club_name} logo`}
+                                  style={{
+                                    objectPosition: getImagePosition(
+                                      club.logo_path
+                                    ),
+                                  }}
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                <span className="text-base font-extrabold text-[#031428]">
+                                  {getInitials(club.club_name)}
+                                </span>
+                              )}
+                            </div>
+
+                            <span className="inline-flex items-center gap-1 bg-white/10 backdrop-blur-xs text-slate-200 border border-white/15 text-[11px] font-semibold px-2.5 py-1 rounded-full">
+                              <Users size={12} className="text-[#f0c05a]" />
+                              {club.membership?.length || 0}
+                            </span>
+                          </div>
+
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <h3 className="text-white text-base md:text-lg font-bold leading-tight truncate group-hover:text-[#f0c05a] transition-colors">
+                              {club.club_name}
+                            </h3>
+                            <svg
+                              viewBox="0 0 24 24"
+                              className="w-4 h-4 shrink-0"
+                              role="img"
+                              aria-label="Verified Club"
+                            >
+                              <title>Verified Club</title>
+                              <path
+                                fill="#1D9BF0"
+                                d="M22.25 12c0-1.43-.88-2.67-2.19-3.34.46-1.39.2-2.9-.81-3.91s-2.52-1.27-3.91-.81c-.66-1.31-1.91-2.19-3.34-2.19s-2.67.88-3.33 2.19c-1.4-.46-2.91-.2-3.92.81s-1.26 2.52-.8 3.91c-1.31.67-2.2 1.91-2.2 3.34s.89 2.67 2.2 3.34c-.46 1.39-.21 2.9.8 3.91s2.52 1.26 3.91.81c.67 1.31 1.91 2.19 3.34 2.19s2.68-.88 3.34-2.19c1.39.45 2.9.2 3.91-.81s1.27-2.52.81-3.91c1.31-.67 2.19-1.91 2.19-3.34z"
+                              />
+                              <path
+                                fill="#ffffff"
+                                d="M10.54 16.2L6.8 12.46l1.41-1.42 2.26 2.26 4.8-5.23 1.47 1.36-6.2 6.77z"
+                              />
+                            </svg>
+                          </div>
+
+                          <p className="text-slate-300 text-xs md:text-sm line-clamp-2 mt-1.5 leading-relaxed">
                             {club.description || "No description available"}
                           </p>
                         </div>
-
-                        <span className="bg-[#f0c05a] text-[#031428] px-3.5 py-1 rounded text-xs font-bold shrink-0 shadow-sm">
-                          {club.category}
-                        </span>
-                      </div>
-                    </Link>
-                  ))}
+                      </Link>
+                    );
+                  })}
                 </div>
               )}
 

@@ -1,10 +1,11 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import axios from "axios";
 import {
   Image as ImageIcon,
   Calendar as CalendarIcon,
   Clock,
   Users,
+  EyeOff,
 } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext.jsx";
@@ -165,6 +166,45 @@ const ClubAdminDashboard = () => {
     fetchDashboardEvents();
   }, [auth?.accessToken, auth?.user?.id, auth?.user?._id]);
 
+  // Exclude clubs owned/managed by this admin from the Joined Clubs list
+  const otherJoinedClubs = useMemo(() => {
+    const ownedMongoIds = new Set(
+      adminClubs.map((c) => c._id && String(c._id)).filter(Boolean)
+    );
+    const ownedClubIds = new Set(
+      adminClubs.map((c) => c.club_id).filter(Boolean)
+    );
+    const currentUserId = auth?.user?.id || auth?.user?._id;
+    const currentCustomUserId = auth?.user?.user_id;
+
+    return joinedClubs.filter((club) => {
+      if (!club) return false;
+      if (club._id && ownedMongoIds.has(String(club._id))) return false;
+      if (club.club_id && ownedClubIds.has(club.club_id)) return false;
+
+      const creatorId =
+        typeof club.createdBy === "object"
+          ? club.createdBy?._id
+          : club.createdBy;
+      if (
+        currentUserId &&
+        creatorId &&
+        String(creatorId) === String(currentUserId)
+      ) {
+        return false;
+      }
+      if (
+        club.clubadmin_id &&
+        ((currentCustomUserId && club.clubadmin_id === currentCustomUserId) ||
+          (currentUserId && String(club.clubadmin_id) === String(currentUserId)))
+      ) {
+        return false;
+      }
+
+      return true;
+    });
+  }, [adminClubs, joinedClubs, auth?.user?.id, auth?.user?._id, auth?.user?.user_id]);
+
   // Format real events for SmallFullCalendar dots
   const calendarEvents = events.map((event) => ({
     id: event._id,
@@ -289,8 +329,33 @@ const ClubAdminDashboard = () => {
                         <div className="bg-[#031428] p-5 flex-1 flex flex-col justify-between text-white space-y-4">
                           <div className="flex justify-between items-start gap-2">
                             <div>
-                              <h3 className="text-lg md:text-xl font-bold leading-tight">
-                                {adminClub.club_name}
+                              <h3 className="text-lg md:text-xl font-bold leading-tight flex items-center gap-1.5">
+                                <span>{adminClub.club_name}</span>
+                                {adminClub.status === "approved" && (
+                                  <svg
+                                    viewBox="0 0 24 24"
+                                    className="w-5 h-5 shrink-0"
+                                    role="img"
+                                    aria-label="Verified Club"
+                                  >
+                                    <title>Verified Club</title>
+                                    <path
+                                      fill="#1D9BF0"
+                                      d="M22.25 12c0-1.43-.88-2.67-2.19-3.34.46-1.39.2-2.9-.81-3.91s-2.52-1.27-3.91-.81c-.66-1.31-1.91-2.19-3.34-2.19s-2.67.88-3.33 2.19c-1.4-.46-2.91-.2-3.92.81s-1.26 2.52-.8 3.91c-1.31.67-2.2 1.91-2.2 3.34s.89 2.67 2.2 3.34c-.46 1.39-.21 2.9.8 3.91s2.52 1.26 3.91.81c.67 1.31 1.91 2.19 3.34 2.19s2.68-.88 3.34-2.19c1.39.45 2.9.2 3.91-.81s1.27-2.52.81-3.91c1.31-.67 2.19-1.91 2.19-3.34z"
+                                    />
+                                    <path
+                                      fill="#ffffff"
+                                      d="M10.54 16.2L6.8 12.46l1.41-1.42 2.26 2.26 4.8-5.23 1.47 1.36-6.2 6.77z"
+                                    />
+                                  </svg>
+                                )}
+                                {adminClub.status === "approved" &&
+                                  adminClub.isVisible === false && (
+                                    <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-amber-200 text-amber-900 px-2 py-0.5 rounded-full">
+                                      <EyeOff size={11} />
+                                      Hidden
+                                    </span>
+                                  )}
                               </h3>
 
                               <p className="text-gray-300 text-xs md:text-sm mt-1 line-clamp-2">
@@ -321,33 +386,41 @@ const ClubAdminDashboard = () => {
                             </div>
                           </div>
 
-                          {/* Approval Status */}
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-sm text-gray-300">
-                              Status:
-                            </span>
+                          {/* Approval Status (only shown for pending/rejected clubs) */}
+                          {adminClub.status !== "approved" && (
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-sm text-gray-300">
+                                Status:
+                              </span>
 
-                            <span
-                              className={`px-3 py-1 rounded text-xs font-bold ${
-                                adminClub.status === "approved"
-                                  ? "bg-green-200 text-green-800"
-                                  : adminClub.status === "rejected"
+                              <span
+                                className={`px-3 py-1 rounded text-xs font-bold ${
+                                  adminClub.status === "rejected"
                                     ? "bg-red-200 text-red-800"
                                     : "bg-yellow-200 text-yellow-800"
-                              }`}
-                            >
-                              {adminClub.status?.toUpperCase() || "PENDING"}
-                            </span>
-                          </div>
+                                }`}
+                              >
+                                {adminClub.status?.toUpperCase() || "PENDING"}
+                              </span>
+                            </div>
+                          )}
 
                           {/* Approved Club */}
                           {adminClub.status === "approved" && (
-                            <Link
-                              to={`/clubmanage/${adminClub.club_id || adminClub._id}`}
-                              className="block bg-[#324861] hover:bg-[#405b7a] text-white text-sm font-semibold py-2.5 px-4 rounded-lg transition-colors text-center shadow-inner"
-                            >
-                              Manage Club
-                            </Link>
+                            <div className="grid grid-cols-2 gap-3">
+                              <Link
+                                to={`/clubmanage/${adminClub.club_id || adminClub._id}`}
+                                className="block bg-[#324861] hover:bg-[#405b7a] text-white text-sm font-semibold py-2.5 px-4 rounded-lg transition-colors text-center shadow-inner"
+                              >
+                                Manage Club
+                              </Link>
+                              <Link
+                                to={`/club/${adminClub.club_id || adminClub._id}`}
+                                className="block bg-[#f0c05a] hover:bg-[#e5b347] text-[#031428] text-sm font-semibold py-2.5 px-4 rounded-lg transition-colors text-center shadow-inner"
+                              >
+                                View Club
+                              </Link>
+                            </div>
                           )}
 
                           {/* Pending Club */}
@@ -404,8 +477,8 @@ const ClubAdminDashboard = () => {
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6">
-                  {joinedClubs.length > 0 ? (
-                    joinedClubs.map((club) => (
+                  {otherJoinedClubs.length > 0 ? (
+                    otherJoinedClubs.map((club) => (
                       <Link
                         to={`/club/${club.club_id || club._id}`}
                         key={club._id}
