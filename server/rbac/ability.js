@@ -87,6 +87,22 @@ export const toEventRegistrationSubject = (registration, event) => {
 };
 
 /**
+ * Wrap an Announcement document/object into a normalized CASL subject
+ * so type, club ownership, and read-tracking permissions evaluate uniformly.
+ */
+export const toAnnouncementSubject = (announcement) => {
+  if (!announcement) return "Announcement";
+
+  return subject("Announcement", {
+    _id: announcement._id ? String(announcement._id) : undefined,
+    announcement_id: announcement.announcement_id,
+    announcement_type: announcement.announcement_type,
+    club_id: announcement.club_id || undefined,
+    status: announcement.status,
+  });
+};
+
+/**
  * Wrap a UserProfile target userId as a CASL subject so users can only view/edit
  * their own profile unless they have Uni Admin management access.
  */
@@ -104,37 +120,43 @@ export const toUserProfileSubject = (targetUserId) =>
  *   2) add new announcement
  *   3) add new event
  */
+
 const grantExecutiveMembershipAbilities = (can, memberships = []) => {
   if (!Array.isArray(memberships)) return;
 
   for (const m of memberships) {
     if (!m) continue;
+
     const role = m.club_role;
+
     if (role !== "Treasure" && role !== "Secretary") continue;
 
     const rawClub = m.club_id;
+
     const clubMongoId =
       m.clubMongoId ||
       (rawClub && typeof rawClub === "object" ? rawClub._id : rawClub);
+
     const clubCustomId =
       m.clubCustomId ||
       (rawClub && typeof rawClub === "object" ? rawClub.club_id : undefined);
 
-    const mongoCond = clubMongoId ? { _id: String(clubMongoId) } : null;
-    const customCond = clubCustomId ? { club_id: clubCustomId } : null;
+    const mongoCond = clubMongoId
+      ? { _id: String(clubMongoId) }
+      : null;
 
-    // 1) Upload club post
+    const customCond = clubCustomId
+      ? { club_id: clubCustomId }
+      : null;
+
+    // Secretary and Treasure can upload club posts
     if (mongoCond) can("uploadPost", "Club", mongoCond);
     if (customCond) can("uploadPost", "Club", customCond);
 
-    // 2) Add new announcement
-    can("create", "Announcement");
-    if (mongoCond) can("createAnnouncement", "Club", mongoCond);
-    if (customCond) can("createAnnouncement", "Club", customCond);
-
-    // 3) Add new event (Secretary only)
+    // Secretary can create new events
     if (role === "Secretary") {
       can("create", "Event");
+
       if (mongoCond) can("createEvent", "Club", mongoCond);
       if (customCond) can("createEvent", "Club", customCond);
     }
@@ -184,6 +206,9 @@ export const defineAbilityFor = (user) => {
     cannot("register", "Event");
     cannot("viewMemberRank", "Ranking");
     cannot("viewOwnClubProgress", "Ranking");
+    cannot("manageClub", "Announcement");
+    cannot("createClub", "Announcement");
+    cannot("trackRead", "Announcement");
     return build();
   }
 
@@ -230,6 +255,10 @@ export const defineAbilityFor = (user) => {
         club_id: clubIdentifier,
       });
       can("cancel", "EventRegistration", { club_id: clubIdentifier });
+      can(["update", "delete", "publish"], "Announcement", {
+        announcement_type: "club",
+        club_id: clubIdentifier,
+      });
     }
 
     // Club Admins can join/participate in OTHER clubs as regular members or exec roles
@@ -246,7 +275,8 @@ export const defineAbilityFor = (user) => {
 
     can(["react", "comment"], "ClubPost");
     can(["create", "read", "register", "attend", "feedback", "volunteer"], "Event");
-    can(["create", "read"], "Announcement");
+    can(["create", "read", "manageClub", "createClub"], "Announcement");
+    can("trackRead", "Announcement", { announcement_type: "global" });
     can(["read", "viewOwnClubProgress", "viewMemberRank"], "Ranking");
     can("read", "ClubMemberProfile");
 
@@ -265,7 +295,7 @@ export const defineAbilityFor = (user) => {
     can(["read", "update"], "UserProfile", { userId });
   }
   can(["read", "register", "attend", "feedback", "volunteer"], "Event");
-  can("read", "Announcement");
+  can(["read", "trackRead"], "Announcement");
   can(["read", "viewMemberRank"], "Ranking");
   can("read", "ClubMemberProfile");
 

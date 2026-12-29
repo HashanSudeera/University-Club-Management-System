@@ -14,6 +14,11 @@ import clubRoutes from "./routes/club.js";
 import { startTicketCleanup } from "./utils/ticketCleanup.js";
 
 import userRoutes from "./routes/userRoutes.js";
+import announcementRoutes from "./routes/announcementRoutes.js";
+import notificationRoutes from "./routes/notificationRoutes.js";
+import universityAdminRoutes from "./routes/universityAdmin.js";
+
+
 
 const app = express();
 app.use(
@@ -41,6 +46,9 @@ app.use("/api/admin", adminRoutes);
 app.use("/api/clubadmin", clubadminRoutes);
 app.use("/api/clubs", clubRoutes);
 app.use("/api/users", userRoutes);
+app.use("/api/announcements", announcementRoutes);
+app.use("/api/notifications", notificationRoutes);
+app.use("/api/universityadmin", universityAdminRoutes);
 
 //connect Mongo database
 mongoose.connect(MONGO_URL)

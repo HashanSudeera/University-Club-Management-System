@@ -1,3 +1,4 @@
+console.log("AUTH MIDDLEWARE FILE LOADED");
 import jwt from "jsonwebtoken";
 import { ACCESS_TOKEN_SECRET } from "../config.js";
 import User from "../models/User.js";
@@ -74,9 +75,28 @@ export const verifyToken = async (req, res, next) => {
 export const authorize = (action, subjectArg, deniedMessage = "Access denied") => {
   return (req, res, next) => {
     const ability = req.ability || defineAbilityFor(req.user);
+
+    console.log("--------------------------------");
+    console.log("USER ROLE:", req.user?.role);
+    console.log("ACTION:", action);
+    console.log("SUBJECT:", subjectArg);
+    console.log(
+      "CAN MANAGE CONSOLE:",
+      ability.can("manage", "ClubManagementConsole")
+    );
+    console.log(
+      "CAN PERFORM REQUESTED ACTION:",
+      ability.can(action, subjectArg)
+    );
+    console.log("--------------------------------");
+
     if (!ability.can(action, subjectArg)) {
-      return res.status(403).json({ success: false, message: deniedMessage });
+      return res.status(403).json({
+        success: false,
+        message: deniedMessage
+      });
     }
+
     next();
   };
 };
