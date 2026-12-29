@@ -1,18 +1,15 @@
-
 import express from "express";
-
 import {
   getUserStats,
   getPendingClubRequests,
   getClubRequestDetails,
   approveClubRequest,
   rejectClubRequest,
+  getAllClubsForAdmin,
+  toggleClubVisibility,
+  deleteClubByAdmin,
 } from "../controllers/adminController.js";
-
-import {
-  verifyToken,
-  verifyRole
-} from "../middleware/authMiddleware.js";
+import { verifyToken, authorize } from "../middleware/authMiddleware.js";
 
 const router = express.Router();
 
@@ -20,7 +17,7 @@ const router = express.Router();
 router.get(
   "/user-stats",
   verifyToken,
-  verifyRole("Uni Admin"),
+  authorize("read", "PlatformStats"),
   getUserStats
 );
 
@@ -28,7 +25,7 @@ router.get(
 router.get(
   "/club-requests",
   verifyToken,
-  verifyRole("Uni Admin"),
+  authorize("manage", "ClubAdminRequest"),
   getPendingClubRequests
 );
 
@@ -36,7 +33,7 @@ router.get(
 router.get(
   "/club-requests/:clubId",
   verifyToken,
-  verifyRole("Uni Admin"),
+  authorize("manage", "ClubAdminRequest"),
   getClubRequestDetails
 );
 
@@ -44,7 +41,7 @@ router.get(
 router.patch(
   "/club-requests/:clubId/approve",
   verifyToken,
-  verifyRole("Uni Admin"),
+  authorize("manage", "ClubAdminRequest"),
   approveClubRequest
 );
 
@@ -52,15 +49,32 @@ router.patch(
 router.patch(
   "/club-requests/:clubId/reject",
   verifyToken,
-  verifyRole("Uni Admin"),
+  authorize("manage", "ClubAdminRequest"),
   rejectClubRequest
 );
-import express from 'express';
-import { getUserStats } from '../controllers/adminController.js';
-import { verifyToken, authorize } from '../middleware/authMiddleware.js';
 
-const router = express.Router();
+// Get All Clubs (for University Admin visibility & delete management)
+router.get(
+  "/clubs",
+  verifyToken,
+  authorize("manage", "ClubAdminRequest"),
+  getAllClubsForAdmin
+);
 
-router.get('/user-stats', verifyToken, authorize('read', 'PlatformStats'), getUserStats);
+// Toggle / Set Club Visibility
+router.patch(
+  "/clubs/:clubId/visibility",
+  verifyToken,
+  authorize("manage", "ClubAdminRequest"),
+  toggleClubVisibility
+);
+
+// Permanently Delete Club
+router.delete(
+  "/clubs/:clubId",
+  verifyToken,
+  authorize("manage", "ClubAdminRequest"),
+  deleteClubByAdmin
+);
 
 export default router;

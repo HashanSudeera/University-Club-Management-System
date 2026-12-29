@@ -5,6 +5,7 @@ import Club from "../models/ClubPage.js";
 import { awardXP } from "../utils/gamification.js";
 import { recalculateClubGamification } from "../utils/clubGamification.js";
 import { defineAbilityFor, toClubSubject, toEventSubject } from "../rbac/ability.js";
+import { notifyClubMembers } from "../utils/notify.js";
 import {
   findEventByIdentifier,
   performEventRegistration,
@@ -75,6 +76,14 @@ export const createEvent = async (req, res) => {
       );
       if (club) {
         await recalculateClubGamification(club._id);
+        notifyClubMembers(club._id, {
+          senderId: req.user.id,
+          type: "CLUB_EVENT",
+          title: `New Event: ${club.club_name}`,
+          message: `${savedEvent.title}${savedEvent.location ? ` · ${savedEvent.location}` : ""}`,
+          link: `/events/${savedEvent._id}`,
+          referenceId: savedEvent._id,
+        });
       }
     }
 

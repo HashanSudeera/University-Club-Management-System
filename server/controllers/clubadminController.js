@@ -9,6 +9,7 @@ import { recalculateClubGamification } from "../utils/clubGamification.js";
 
 import { ROLES } from "../rbac/ability.js";
 import getNextSequence from "../utils/generateId.js";
+import { notifyClubMembers } from "../utils/notify.js";
 
 export const getAdminClub = async (req, res) => {
   try {
@@ -65,6 +66,40 @@ export const getAdminClub = async (req, res) => {
     return res.status(200).json({
       success: true,
       data: clubData
+    });
+  } catch (error) {
+    console.error("Error fetching admin's club:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Server error while retrieving the club.",
+      error: error.message
+    });
+  }
+};
+
+export const getMyAdminClubs = async (req, res) => {
+  try {
+    const userId = req.user.id;
+    const customUserId = req.user.user_id;
+
+    const clubs = await Club.find({
+      $or: [
+        { createdBy: userId },
+        ...(customUserId ? [{ clubadmin_id: customUserId }] : []),
+        { clubadmin_id: userId },
+      ],
+    }).sort({ createdAt: -1 });
+
+    return res.status(200).json({
+      success: true,
+      count: clubs.length,
+      data: clubs,
+    });
+  } catch (error) {
+    console.error("Error fetching admin's clubs:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Unable to retrieve your clubs.",
     });
   }
 };
@@ -285,6 +320,15 @@ export const publishAnnouncement = async (req, res) => {
     announcement.publishedAt = new Date();
 
     await announcement.save();
+
+    notifyClubMembers(club._id, {
+      senderId: req.user.id,
+      type: "ANNOUNCEMENT",
+      title: `New Announcement: ${club.club_name}`,
+      message: announcement.title,
+      link: "/announcements",
+      referenceId: announcement._id,
+    });
 
     return res.status(200).json({
       success: true,

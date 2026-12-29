@@ -48,6 +48,11 @@ const ClubSchema = new mongoose.Schema(
       default: "pending"
     },
 
+    isVisible: {
+      type: Boolean,
+      default: true
+    },
+
     membership: [
       {
         type: mongoose.Schema.Types.ObjectId,

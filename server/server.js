@@ -1,3 +1,4 @@
+import http from "http";
 import express from "express";
 import mongoose from "mongoose";
 import cookieParser from "cookie-parser";
@@ -12,27 +13,28 @@ import adminRoutes from "./routes/admin.js";
 import clubadminRoutes from "./routes/clubAdmin.js";
 import clubRoutes from "./routes/club.js";
 import { startTicketCleanup } from "./utils/ticketCleanup.js";
+import { initSocket } from "./utils/socket.js";
 
 import userRoutes from "./routes/userRoutes.js";
 import announcementRoutes from "./routes/announcementRoutes.js";
 import notificationRoutes from "./routes/notificationRoutes.js";
 import universityAdminRoutes from "./routes/universityAdmin.js";
 
-
-
 const app = express();
+const httpServer = http.createServer(app);
+
 app.use(
   cors({
     origin: "http://localhost:5173", //frontend URL
     credentials: true,
-  }),
+  })
 );
 app.use(cookieParser());
 app.use(express.json({ limit: "10mb" }));
 app.use("/tickets", express.static("tickets"));
 app.use("/uploads", express.static("uploads"));
 
-//mmiddleware
+//middleware
 app.use((req, res, next) => {
   console.log(`Path : ${req.path} | Method : ${req.method}`);
   next();
@@ -50,14 +52,18 @@ app.use("/api/announcements", announcementRoutes);
 app.use("/api/notifications", notificationRoutes);
 app.use("/api/universityadmin", universityAdminRoutes);
 
+// Initialize Socket.IO with JWT auth
+initSocket(httpServer);
+
 //connect Mongo database
-mongoose.connect(MONGO_URL)
-    .then(() => {
-        app.listen(PORT, () => {
-            console.log(`listeneing on port ${PORT} & DB connected`);
-            startTicketCleanup();
-        })
-    })
-    .catch((error) => {
-        console.log(error);
-    })
+mongoose
+  .connect(MONGO_URL)
+  .then(() => {
+    httpServer.listen(PORT, () => {
+      console.log(`listening on port ${PORT} & DB connected (Socket.IO ready)`);
+      startTicketCleanup();
+    });
+  })
+  .catch((error) => {
+    console.log(error);
+  });

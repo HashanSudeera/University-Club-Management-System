@@ -8,6 +8,7 @@ import {
   Image as ImageIcon,
   X,
   Eye,
+  EyeOff,
   Edit3,
   UserPlus,
   Check,
@@ -283,6 +284,54 @@ function ClubPage() {
   }, [clubAbility, club, clubSubject]);
 
   const canAssignClubAdmin = clubAbility.can('assign', 'ClubAdminAssignment');
+  const canModerateClub = clubAbility.can('manage', 'ClubAdminRequest');
+  const [togglingVisibility, setTogglingVisibility] = useState(false);
+  const [showDeleteClubConfirm, setShowDeleteClubConfirm] = useState(false);
+  const [deletingClub, setDeletingClub] = useState(false);
+
+  const handleToggleClubVisibility = async () => {
+    if (!club || togglingVisibility) return;
+    try {
+      setTogglingVisibility(true);
+      const token = auth?.accessToken || localStorage.getItem('token');
+      const nextVisible = club.isVisible === false;
+      const res = await axios.patch(
+        `${API_BASE_URL}/api/admin/clubs/${club._id}/visibility`,
+        { isVisible: nextVisible },
+        { headers: token ? { Authorization: `Bearer ${token}` } : {}, withCredentials: true }
+      );
+      setClub((prev) => ({
+        ...prev,
+        isVisible: res.data?.data?.isVisible ?? nextVisible,
+      }));
+      toast.success(
+        res.data?.message || (nextVisible ? 'Club is now visible.' : 'Club is now hidden.')
+      );
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to update club visibility.');
+    } finally {
+      setTogglingVisibility(false);
+    }
+  };
+
+  const handleDeleteClub = async () => {
+    if (!club || deletingClub) return;
+    try {
+      setDeletingClub(true);
+      const token = auth?.accessToken || localStorage.getItem('token');
+      const res = await axios.delete(`${API_BASE_URL}/api/admin/clubs/${club._id}`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        withCredentials: true,
+      });
+      toast.success(res.data?.message || 'Club deleted successfully.');
+      setShowDeleteClubConfirm(false);
+      navigate('/ClubadminRequest');
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to delete club.');
+    } finally {
+      setDeletingClub(false);
+    }
+  };
   const canUploadPost = club ? clubAbility.can('uploadPost', clubSubject) : false;
   const canCreateClubAnnouncement = club
     ? clubAbility.can('createAnnouncement', clubSubject)
@@ -1669,6 +1718,28 @@ function ClubPage() {
               </div>
             )}
 
+            {/* ==================== HIDDEN CLUB NOTICE ==================== */}
+            {club.isVisible === false && (
+              <div className="rounded-xl bg-amber-50 border border-amber-300 text-amber-900 px-4 py-3 flex items-center justify-between gap-3 text-xs sm:text-sm font-medium shadow-xs">
+                <div className="flex items-center gap-2">
+                  <EyeOff className="w-4 h-4 text-amber-700 shrink-0" />
+                  <span>
+                    This club is currently <strong>hidden</strong> from Club Explore and Rankings.
+                  </span>
+                </div>
+                {canModerateClub && (
+                  <button
+                    type="button"
+                    onClick={handleToggleClubVisibility}
+                    disabled={togglingVisibility}
+                    className="bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold px-3 py-1.5 rounded-lg transition-colors cursor-pointer shrink-0 disabled:opacity-50"
+                  >
+                    {togglingVisibility ? 'Updating...' : 'Make Visible'}
+                  </button>
+                )}
+              </div>
+            )}
+
             {/* ==================== HERO / HEADER CARD ==================== */}
             <div className="rounded-2xl shadow-sm border border-gray-200 bg-[#0b1b32]">
               {/* Banner Image */}
@@ -1861,7 +1932,7 @@ function ClubPage() {
 
                   {/* Admin Action Buttons (Edit Mode Only) */}
                   {canEdit && (
-                    <div className="flex items-center gap-2.5">
+                    <div className="flex items-center gap-2.5 flex-wrap">
                       <Link to={`/clubmanage/${club._id}`}>
                         <button className="bg-slate-800/90 hover:bg-slate-700 text-white text-xs font-medium px-4 py-2.5 rounded-lg border border-slate-700 flex items-center gap-1.5 transition-colors cursor-pointer">
                           <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
@@ -1871,6 +1942,43 @@ function ClubPage() {
                           Manage Club
                         </button>
                       </Link>
+                    </div>
+                  )}
+
+                  {/* University Admin Moderation Controls */}
+                  {canModerateClub && (
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={handleToggleClubVisibility}
+                        disabled={togglingVisibility}
+                        className={`text-xs font-semibold px-3.5 py-2.5 rounded-lg border flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 ${
+                          club.isVisible === false
+                            ? 'bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border-amber-400/40'
+                            : 'bg-slate-800/90 hover:bg-slate-700 text-slate-100 border-slate-700'
+                        }`}
+                      >
+                        {club.isVisible === false ? (
+                          <>
+                            <Eye className="w-3.5 h-3.5" />
+                            {togglingVisibility ? 'Updating...' : 'Show Club'}
+                          </>
+                        ) : (
+                          <>
+                            <EyeOff className="w-3.5 h-3.5" />
+                            {togglingVisibility ? 'Updating...' : 'Hide Club'}
+                          </>
+                        )}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setShowDeleteClubConfirm(true)}
+                        className="bg-red-600/90 hover:bg-red-600 text-white text-xs font-semibold px-3.5 py-2.5 rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        Delete
+                      </button>
                     </div>
                   )}
                 </div>
@@ -2155,6 +2263,57 @@ function ClubPage() {
             }}
           />
         </>
+      )}
+
+      {/* ==================== DELETE CLUB CONFIRMATION MODAL (UNI ADMIN) ==================== */}
+      {showDeleteClubConfirm && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-bold text-[#0b1b32]">
+                Delete Club
+              </h3>
+              <button
+                type="button"
+                onClick={() => !deletingClub && setShowDeleteClubConfirm(false)}
+                className="text-gray-400 hover:text-gray-600 cursor-pointer p-1"
+                aria-label="Close delete club modal"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-xs text-gray-600 leading-relaxed">
+              Are you sure you want to permanently delete{' '}
+              <span className="font-bold text-[#0b1b32]">{club.club_name}</span>?
+              This will also remove its memberships, posts, and linked announcements.
+              This action cannot be undone.
+            </p>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowDeleteClubConfirm(false)}
+                disabled={deletingClub}
+                className="px-4 py-2 rounded-lg text-xs font-semibold text-gray-700 bg-gray-100 hover:bg-gray-200 cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleDeleteClub}
+                disabled={deletingClub}
+                className="px-4 py-2 rounded-lg text-xs font-semibold text-white bg-red-600 hover:bg-red-700 cursor-pointer disabled:opacity-50"
+              >
+                {deletingClub ? 'Deleting...' : 'Delete Permanently'}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* ==================== LEAVE CLUB CONFIRMATION MODAL ==================== */}

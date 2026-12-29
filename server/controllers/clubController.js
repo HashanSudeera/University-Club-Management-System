@@ -16,6 +16,11 @@ import {
   toClubCommentSubject,
   CLUB_ROLES,
 } from "../rbac/ability.js";
+import {
+  createAndEmitNotification,
+  notifyClubMembers,
+  notifyRole,
+} from "../utils/notify.js";
 import mongoose from "mongoose";
 
 /** GET: http://localhost:4000/api/clubs/my-clubs
@@ -194,9 +199,6 @@ export const searchClubAdminCandidates = async (req, res) => {
  */
 export const assignClubAdmin = async (req, res) => {
   try {
-    const { club_name, category, description, logo_path, banner_path } =
-      req.body;
-
     const club = await findClubByIdentifier(req.params.id);
     if (!club) {
       return res.status(404).json({
@@ -389,21 +391,29 @@ export const createClub = async (req, res) => {
     }
 
     const adminId = req.user.id;
+    const creator = await User.findById(adminId).select("user_id");
+    if (!creator && !clubadmin_id) {
+      return res.status(404).json({
+        success: false,
+        message: "Authenticated user not found",
+      });
+    }
 
-    // Check whether the admin already has a club
+    const resolvedClubAdminId = clubadmin_id || creator.user_id;
+
+    // Check whether the admin already has a club (match custom user_id or createdBy/ObjectId)
     const existingClub = await Club.findOne({
-      clubadmin_id: adminId,
+      $or: [
+        ...(creator?.user_id ? [{ clubadmin_id: creator.user_id }] : []),
+        { clubadmin_id: adminId },
+        { createdBy: adminId },
+      ],
     });
 
     if (existingClub) {
       return res.status(409).json({
         success: false,
         message: "You have already created a club.",
-    const creator = await User.findById(req.user.id).select("user_id");
-    if (!creator && !clubadmin_id) {
-      return res.status(404).json({
-        success: false,
-        message: "Authenticated user not found"
       });
     }
 
@@ -413,13 +423,12 @@ export const createClub = async (req, res) => {
     const club = await Club.create({
       club_id: clubId,
       club_name,
-      clubadmin_id: clubadmin_id || creator.user_id,
+      clubadmin_id: resolvedClubAdminId,
       category,
       description,
       logo_path,
       banner_path,
       createdBy: adminId,
-      clubadmin_id: adminId,
       status: "pending",
     });
 
@@ -433,6 +442,16 @@ export const createClub = async (req, res) => {
 
     club.membership.push(membership._id);
     await club.save();
+
+    notifyRole("Uni Admin", {
+      senderId: adminId,
+      clubId: club._id,
+      type: "ADMIN_REQUEST",
+      title: "New Club Approval Request",
+      message: `"${club.club_name}" (${club.category}) was submitted for review.`,
+      link: "/ClubadminRequest",
+      referenceId: club._id,
+    });
 
     return res.status(201).json({
       success: true,
@@ -468,8 +487,12 @@ export const resubmitClub = async (req, res) => {
     // Find rejected club belonging to logged-in admin
     const club = await Club.findOne({
       _id: clubId,
-      clubadmin_id: req.user.id,
       status: "rejected",
+      $or: [
+        { createdBy: req.user.id },
+        ...(req.user.user_id ? [{ clubadmin_id: req.user.user_id }] : []),
+        { clubadmin_id: req.user.id },
+      ],
     });
 
     if (!club) {
@@ -489,6 +512,16 @@ export const resubmitClub = async (req, res) => {
 
     await club.save();
 
+    notifyRole("Uni Admin", {
+      senderId: req.user.id,
+      clubId: club._id,
+      type: "ADMIN_REQUEST",
+      title: "Club Resubmitted for Approval",
+      message: `"${club.club_name}" was updated and resubmitted for review.`,
+      link: "/ClubadminRequest",
+      referenceId: club._id,
+    });
+
     return res.status(200).json({
       success: true,
       message: "Club updated and resubmitted for approval successfully.",
@@ -504,10 +537,13 @@ export const resubmitClub = async (req, res) => {
   }
 };
 
-// Get all approved clubs for Explore Page
+// Get all approved & visible clubs for Explore Page
 export const getExploreClubs = async (req, res) => {
   try {
-    const clubs = await Club.find({ status: "approved" }).sort({
+    const clubs = await Club.find({
+      status: "approved",
+      isVisible: { $ne: false },
+    }).sort({
       createdAt: -1,
     });
 
@@ -522,23 +558,6 @@ export const getExploreClubs = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Unable to retrieve clubs.",
-    });
-  }
-};
-      createdBy: req.user.id,
-      status: "pending",
-    });
-
-    res.status(201).json({
-      success: true,
-      message: "Club created successfully and sent for approval",
-      data: club,
-    });
-  } catch (error) {
-    console.error("Error creating club:", error);
-    res.status(500).json({
-      success: false,
-      message: "Server error",
     });
   }
 };
@@ -561,6 +580,9 @@ export const getAllClubs = async (req, res) => {
     const filter = {};
     if (status !== "all") {
       filter.status = status;
+      if (status === "approved") {
+        filter.isVisible = { $ne: false };
+      }
     }
 
     if (category && category !== "All Categories") {
@@ -586,12 +608,19 @@ export const getAllClubs = async (req, res) => {
 
     const [clubs, total, categories] = await Promise.all([
       Club.find(filter)
-        .select("club_id club_name category description logo_path banner_path status membership gamificationScore clubTier scoreBreakdown createdAt")
+        .select("club_id club_name category description logo_path banner_path status isVisible membership gamificationScore clubTier scoreBreakdown createdAt")
         .sort(sortOption)
         .skip(skip)
         .limit(limitNum),
       Club.countDocuments(filter),
-      Club.distinct("category", status !== "all" ? { status } : {})
+      Club.distinct(
+        "category",
+        status !== "all"
+          ? status === "approved"
+            ? { status, isVisible: { $ne: false } }
+            : { status }
+          : {}
+      )
     ]);
 
     const refreshedStats = await Promise.all(
@@ -635,8 +664,11 @@ export const getAllClubs = async (req, res) => {
  */
 export const getClubLeaderboard = async (req, res) => {
   try {
-    const clubs = await Club.find({ status: "approved" })
-      .select("club_id club_name category description logo_path banner_path createdBy clubadmin_id membership gamificationScore clubTier scoreBreakdown createdAt")
+    const clubs = await Club.find({
+      status: "approved",
+      isVisible: { $ne: false },
+    })
+      .select("club_id club_name category description logo_path banner_path isVisible createdBy clubadmin_id membership gamificationScore clubTier scoreBreakdown createdAt")
       .lean();
 
     const refreshedStats = await Promise.all(
@@ -820,6 +852,15 @@ export const uploadClubPost = async (req, res) => {
     await club.save();
 
     const clubGamification = await recalculateClubGamification(club._id);
+
+    notifyClubMembers(club._id, {
+      senderId: req.user?.id,
+      type: "CLUB_POST",
+      title: `New Post in ${club.club_name}`,
+      message: newPost.post_title,
+      link: `/club/${club.club_id || club._id}`,
+      referenceId: newPost._id,
+    });
 
     // 5. Send response
     res.status(201).json({
@@ -1198,6 +1239,20 @@ export const updateClubMemberRole = async (req, res) => {
     await membership.save();
     await membership.populate("user_id", "user_id firstName lastName email academicYear xp tier profilePhoto createdAt");
 
+    const targetMemberId = membership.user_id?._id || membership.user_id;
+    if (targetMemberId && String(targetMemberId) !== String(req.user?.id)) {
+      createAndEmitNotification({
+        recipientId: targetMemberId,
+        senderId: req.user?.id,
+        clubId: club._id,
+        type: "PROMOTION",
+        title: `Role Updated in ${club.club_name}`,
+        message: `Your role in "${club.club_name}" is now ${club_role}.`,
+        link: `/club/${club.club_id || club._id}`,
+        referenceId: club._id,
+      }).catch((err) => console.error("Role promotion notify error:", err));
+    }
+
     res.status(200).json({
       success: true,
       message: `Member role updated to ${club_role}`,
@@ -1343,6 +1398,26 @@ export const joinClub = async (req, res) => {
       "user_id",
       "user_id firstName lastName email academicYear xp tier profilePhoto createdAt"
     );
+
+    if (club.createdBy && String(club.createdBy) !== String(req.user.id)) {
+      const joinerName = [
+        updatedMembership?.user_id?.firstName,
+        updatedMembership?.user_id?.lastName,
+      ]
+        .filter(Boolean)
+        .join(" ") || "A new student";
+
+      createAndEmitNotification({
+        recipientId: club.createdBy,
+        senderId: req.user.id,
+        clubId: club._id,
+        type: "CLUB_JOIN",
+        title: `New Member in ${club.club_name}`,
+        message: `${joinerName} joined your club.`,
+        link: `/club/${club.club_id || club._id}`,
+        referenceId: club._id,
+      }).catch((err) => console.error("Join club notify error:", err));
+    }
 
     res.status(201).json({
       success: true,
