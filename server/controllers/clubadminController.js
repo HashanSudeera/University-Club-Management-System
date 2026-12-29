@@ -66,13 +66,32 @@ export const getAdminClub = async (req, res) => {
       success: true,
       data: clubData
     });
+  }
+};
 
+export const getJoinedClubs = async (req, res) => {
+  try {
+    const userId = req.user.id;
+
+    const memberships = await Membership.find({
+      user_id: userId,
+    }).populate("club_id");
+
+    const joinedClubs = memberships
+      .filter((membership) => membership.club_id)
+      .map((membership) => membership.club_id);
+
+    return res.status(200).json({
+      success: true,
+      count: joinedClubs.length,
+      data: joinedClubs,
+    });
   } catch (error) {
-    console.error("Error fetching admin's club:", error);
+    console.error("Error fetching joined clubs:", error);
+
     return res.status(500).json({
       success: false,
-      message: "Server error while retrieving the club.",
-      error: error.message
+      message: "Unable to retrieve joined clubs.",
     });
   }
 };

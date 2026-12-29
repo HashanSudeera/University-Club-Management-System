@@ -8,101 +8,171 @@ import {
   SlidersHorizontal,
   ChevronLeft,
   ChevronRight,
-  Users,
-} from 'lucide-react';
+} from "lucide-react";
 
-import TopNavbar from '../components/Dashboard/TopNavbar.jsx';
-import SideNavbar from '../components/Dashboard/SideNavbar.jsx';
-import ClubTierBadge from '../components/ClubTierBadge.jsx';
-
-const API_BASE_URL = 'http://localhost:4000';
-const PAGE_SIZE = 6;
-
-const getImageUrl = (path) => {
-  if (!path) return '';
-  if (
-    path.startsWith('http://') ||
-    path.startsWith('https://') ||
-    path.startsWith('/') ||
-    path.startsWith('data:')
-  ) {
-    return path;
-  }
-  return `${API_BASE_URL}/${path}`;
-};
-
-const getImagePosition = (path) => {
-  const match = String(path || '').match(/#pos=(\d+(?:\.\d+)?),(\d+(?:\.\d+)?)$/);
-  return match ? `${match[1]}% ${match[2]}%` : '50% 50%';
-};
+import TopNavbar from "../components/Dashboard/TopNavbar.jsx";
+import SideNavbar from "../components/Dashboard/SideNavbar.jsx";
 
 const ClubExplore = () => {
-  const [clubs, setClubs] = useState([]);
-  const [categories, setCategories] = useState([]);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState('All Categories');
-  const [sortOrder, setSortOrder] = useState('newest'); // 'newest' | 'az'
+  const [searchQuery, setSearchQuery] = useState("");
+  const [selectedCategory, setSelectedCategory] = useState("All Categories");
   const [currentPage, setCurrentPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
-  const [totalClubs, setTotalClubs] = useState(0);
+  const [sortOption, setSortOption] = useState("newest");
+
+  // Advanced Filter States
+  const [isFilterOpen, setIsFilterOpen] = useState(false);
+  const [hasLogo, setHasLogo] = useState(false);
+  const [hasDescription, setHasDescription] = useState(false);
+
+  const [clubs, setClubs] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  const [error, setError] = useState("");
 
+  // Clubs per page
+  const itemsPerPage = 6;
+
+  // Fetch approved clubs from backend
   useEffect(() => {
-    const controller = new AbortController();
-
     const fetchClubs = async () => {
       try {
         setLoading(true);
-        setError('');
+        setError("");
 
-        const res = await axios.get(`${API_BASE_URL}/api/clubs`, {
-          params: {
-            search: searchQuery.trim() || undefined,
-            category: selectedCategory !== 'All Categories' ? selectedCategory : undefined,
-            sort: sortOrder,
-            page: currentPage,
-            limit: PAGE_SIZE,
-          },
-          signal: controller.signal,
-        });
+        const response = await fetch(
+          "http://localhost:4000/api/clubs/explore"
+        );
 
-        setClubs(res.data?.data || []);
-        if (Array.isArray(res.data?.categories)) {
-          setCategories(res.data.categories);
+        const result = await response.json();
+
+        if (!response.ok || !result.success) {
+          throw new Error(result.message || "Failed to fetch clubs");
         }
-        setTotalPages(res.data?.pagination?.totalPages || 1);
-        setTotalClubs(res.data?.pagination?.total ?? (res.data?.data?.length || 0));
-      } catch (err) {
-        if (axios.isCancel(err)) return;
-        setError(err.response?.data?.message || 'Failed to load clubs.');
+
+        setClubs(result.data || []);
+      } catch (error) {
+        console.error("Error fetching clubs:", error);
+        setError(error.message || "Unable to load clubs.");
       } finally {
-        if (!controller.signal.aborted) {
-          setLoading(false);
-        }
+        setLoading(false);
       }
     };
 
     fetchClubs();
-    return () => controller.abort();
-  }, [searchQuery, selectedCategory, sortOrder, currentPage]);
+  }, []);
 
-  const handleSearchChange = (e) => {
-    setSearchQuery(e.target.value);
+  // Search and Category Filter
+  const filteredClubs = useMemo(() => {
+    const search = searchQuery.trim().toLowerCase();
+
+    const categoryAliases = {
+      Sport: ["sport", "sports"],
+      Academic: ["academic", "academics"],
+      Cultural: ["cultural", "culture"],
+      Technical: ["technical", "technology"],
+    };
+
+    return clubs.filter((club) => {
+      const clubName = (club.club_name || "").toLowerCase();
+      const description = (club.description || "").toLowerCase();
+      const category = (club.category || "").trim().toLowerCase();
+
+      // Search condition
+      const matchesSearch =
+        clubName.includes(search) ||
+        description.includes(search);
+
+      // Category condition
+      const matchesCategory =
+        selectedCategory === "All Categories" ||
+        (categoryAliases[selectedCategory] || []).includes(category);
+
+      return matchesSearch && matchesCategory;
+    });
+  }, [clubs, searchQuery, selectedCategory]);
+
+  // Advanced Filters
+  const advancedFilteredClubs = useMemo(() => {
+    return filteredClubs.filter((club) => {
+      // Logo condition
+      const matchesLogo =
+        !hasLogo || Boolean(club.logo_path);
+
+      // Description condition
+      const matchesDescription =
+        !hasDescription || Boolean(club.description?.trim());
+
+      return matchesLogo && matchesDescription;
+    });
+  }, [filteredClubs, hasLogo, hasDescription]);
+
+  // Sorting
+  const sortedClubs = useMemo(() => {
+    const sorted = [...advancedFilteredClubs];
+
+    if (sortOption === "name-asc") {
+      sorted.sort((a, b) =>
+        (a.club_name || "").localeCompare(b.club_name || "")
+      );
+    } else if (sortOption === "name-desc") {
+      sorted.sort((a, b) =>
+        (b.club_name || "").localeCompare(a.club_name || "")
+      );
+    } else if (sortOption === "newest") {
+      sorted.sort(
+        (a, b) =>
+          new Date(b.createdAt || 0) - new Date(a.createdAt || 0)
+      );
+    }
+
+    return sorted;
+  }, [advancedFilteredClubs, sortOption]);
+
+  // Pagination
+  const totalPages = Math.ceil(
+    sortedClubs.length / itemsPerPage
+  );
+
+  const startIndex = (currentPage - 1) * itemsPerPage;
+
+  const paginatedClubs = sortedClubs.slice(
+    startIndex,
+    startIndex + itemsPerPage
+  );
+
+  // Handle Search
+  const handleSearch = (value) => {
+    setSearchQuery(value);
     setCurrentPage(1);
   };
 
-  const handleCategoryChange = (e) => {
-    setSelectedCategory(e.target.value);
+  // Handle Category Filter
+  const handleCategoryChange = (value) => {
+    setSelectedCategory(value);
     setCurrentPage(1);
   };
 
-  const handleToggleSort = () => {
-    setSortOrder((prev) => (prev === 'newest' ? 'az' : 'newest'));
+  // Handle Sorting
+  const handleSortChange = (value) => {
+    setSortOption(value);
     setCurrentPage(1);
   };
 
-  const pages = Array.from({ length: totalPages }, (_, i) => i + 1);
+  // Handle Previous Page
+  const handlePreviousPage = () => {
+    setCurrentPage((prev) => Math.max(prev - 1, 1));
+  };
+
+  // Handle Next Page
+  const handleNextPage = () => {
+    setCurrentPage((prev) => Math.min(prev + 1, totalPages));
+  };
+
+  // Clear Advanced Filters
+  const handleClearFilters = () => {
+    setHasLogo(false);
+    setHasDescription(false);
+    setCurrentPage(1);
+  };
 
   return (
     <div className="min-h-screen bg-blue-50 font-sans flex flex-col">
@@ -111,58 +181,91 @@ const ClubExplore = () => {
       <div className="flex flex-1 flex-col md:flex-row overflow-hidden">
         <SideNavbar />
 
-        {/* Main Content Area */}
         <main className="flex-1 p-4 md:p-6 lg:p-8 overflow-y-auto">
           <div className="max-w-6xl mx-auto">
-            {/* Main Outer Container Box */}
             <div className="bg-blue-50/60 border border-blue-200/80 rounded-2xl p-4 md:p-6 lg:p-8 shadow-sm space-y-6">
-              {/* Page Title & Header Border */}
-              <div className="flex items-center justify-between border-b-2 border-blue-900 pb-3">
-                <h1 className="text-2xl md:text-3xl font-bold text-blue-950">Club Explore</h1>
-                {!loading && !error && (
-                  <span className="text-xs md:text-sm font-semibold text-blue-900/70">
-                    {totalClubs} {totalClubs === 1 ? 'Club' : 'Clubs'} Found
-                  </span>
-                )}
+
+              {/* Page Header */}
+              <div className="border-b-2 border-blue-900 pb-3">
+                <h1 className="text-2xl md:text-3xl font-bold text-blue-950">
+                  Club Explore
+                </h1>
               </div>
 
-              {/* 1. SEARCH & FILTER BAR */}
+              {/* Search and Filter Bar */}
               <div className="bg-white/80 border border-blue-100 rounded-xl p-3 md:p-4 shadow-sm flex flex-col md:flex-row gap-3 items-center justify-between">
-                {/* Search Input Box */}
+
+                {/* Search Input */}
                 <div className="relative flex-1 w-full">
-                  <Search size={20} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
+                  <Search
+                    size={20}
+                    className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400"
+                  />
+
                   <input
                     type="text"
                     placeholder="Find by name or keywords..."
                     value={searchQuery}
-                    onChange={handleSearchChange}
+                    onChange={(e) => handleSearch(e.target.value)}
                     className="w-full bg-[#f1f5f9] hover:bg-[#e2e8f0]/60 focus:bg-white text-sm md:text-base text-gray-800 placeholder-gray-400 pl-11 pr-4 py-3 rounded-lg border border-transparent focus:border-blue-500 focus:outline-none transition-all"
                   />
                 </div>
 
-                {/* Category Dropdown & Sort Icon Button */}
-                <div className="flex items-center gap-3 w-full md:w-auto">
-                  <div className="relative flex-1 md:w-48">
+                {/* Category and Sorting */}
+                <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
+
+                  {/* Category Dropdown */}
+                  <div className="relative flex-1 md:w-40">
                     <select
                       value={selectedCategory}
-                      onChange={handleCategoryChange}
+                      onChange={(e) =>
+                        handleCategoryChange(e.target.value)
+                      }
                       className="w-full appearance-none bg-[#f1f5f9] hover:bg-[#e2e8f0]/60 text-sm md:text-base text-gray-600 font-medium px-4 py-3 pr-10 rounded-lg border border-transparent focus:border-blue-500 focus:outline-none cursor-pointer transition-all"
                     >
-                      <option value="All Categories">All Categories</option>
-                      {categories.map((cat) => (
-                        <option key={cat} value={cat}>
-                          {cat}
-                        </option>
-                      ))}
+                      <option value="All Categories">
+                        All Categories
+                      </option>
+                      <option value="Sport">Sport</option>
+                      <option value="Academic">Academic</option>
+                      <option value="Cultural">Cultural</option>
+                      <option value="Technical">Technical</option>
                     </select>
-                    <ChevronDown size={18} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-gray-500 pointer-events-none" />
+
+                    <ChevronDown
+                      size={18}
+                      className="absolute right-3.5 top-1/2 -translate-y-1/2 text-gray-500 pointer-events-none"
+                    />
                   </div>
 
+                  {/* Sorting Dropdown */}
+                  <div className="relative flex-1 md:w-40">
+                    <select
+                      value={sortOption}
+                      onChange={(e) =>
+                        handleSortChange(e.target.value)
+                      }
+                      className="w-full appearance-none bg-[#f1f5f9] hover:bg-[#e2e8f0]/60 text-sm md:text-base text-gray-600 font-medium px-4 py-3 pr-10 rounded-lg border border-transparent focus:border-blue-500 focus:outline-none cursor-pointer transition-all"
+                    >
+                      <option value="newest">Newest First</option>
+                      <option value="name-asc">Name A-Z</option>
+                      <option value="name-desc">Name Z-A</option>
+                    </select>
+
+                    <ChevronDown
+                      size={18}
+                      className="absolute right-3.5 top-1/2 -translate-y-1/2 text-gray-500 pointer-events-none"
+                    />
+                  </div>
+
+                  {/* Filter Button */}
                   <button
-                    type="button"
-                    onClick={handleToggleSort}
-                    className="bg-[#f1f5f9] hover:bg-[#e2e8f0] text-gray-700 px-3 py-3 rounded-lg transition-colors flex items-center gap-1.5 shrink-0 border border-transparent hover:border-gray-300 cursor-pointer text-xs font-semibold"
-                    title={`Sort: ${sortOrder === 'newest' ? 'Newest' : 'A–Z'}`}
+                    onClick={() =>
+                      setIsFilterOpen((prev) => !prev)
+                    }
+                    className="bg-[#f1f5f9] hover:bg-[#e2e8f0] text-gray-700 p-3 rounded-lg transition-colors flex items-center justify-center shrink-0 border border-transparent hover:border-gray-300"
+                    title="Filter Options"
+                    aria-expanded={isFilterOpen}
                   >
                     <SlidersHorizontal size={18} />
                     <span className="hidden sm:inline">
@@ -172,127 +275,170 @@ const ClubExplore = () => {
                 </div>
               </div>
 
-              {/* 2. CLUBS GRID */}
-              {loading ? (
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 pt-2">
-                  {Array.from({ length: 6 }).map((_, idx) => (
-                    <div
-                      key={idx}
-                      className="rounded-xl overflow-hidden bg-white border border-blue-100 animate-pulse"
+              {/* Advanced Filter Panel */}
+              {isFilterOpen && (
+                <div className="bg-white border border-blue-100 rounded-xl p-5 shadow-sm space-y-4">
+
+                  <div className="flex justify-between items-center">
+                    <h3 className="text-blue-950 font-bold">
+                      Advanced Filters
+                    </h3>
+
+                    <button
+                      onClick={() => setIsFilterOpen(false)}
+                      className="text-gray-500 hover:text-gray-800 text-sm"
                     >
-                      <div className="h-44 bg-slate-200" />
-                      <div className="bg-[#031428]/90 p-4 h-20 space-y-2">
-                        <div className="h-4 bg-slate-600 rounded w-1/2" />
-                        <div className="h-3 bg-slate-700 rounded w-3/4" />
-                      </div>
-                    </div>
-                  ))}
+                      Close
+                    </button>
+                  </div>
+
+                  {/* Logo Filter */}
+                  <label className="flex items-center gap-3 text-sm text-gray-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={hasLogo}
+                      onChange={(e) => {
+                        setHasLogo(e.target.checked);
+                        setCurrentPage(1);
+                      }}
+                      className="w-4 h-4 accent-blue-900"
+                    />
+                    Only clubs with logo
+                  </label>
+
+                  {/* Description Filter */}
+                  <label className="flex items-center gap-3 text-sm text-gray-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={hasDescription}
+                      onChange={(e) => {
+                        setHasDescription(e.target.checked);
+                        setCurrentPage(1);
+                      }}
+                      className="w-4 h-4 accent-blue-900"
+                    />
+                    Only clubs with description
+                  </label>
+
+                  {/* Clear Filters */}
+                  <button
+                    onClick={handleClearFilters}
+                    className="text-sm text-blue-700 font-semibold hover:underline"
+                  >
+                    Clear Filters
+                  </button>
+                </div>
+              )}
+
+              {/* Clubs Grid */}
+              {loading ? (
+                <div className="text-center py-16">
+                  <p className="text-blue-900 font-semibold">
+                    Loading clubs...
+                  </p>
                 </div>
               ) : error ? (
-                <div className="bg-white rounded-xl p-10 text-center border border-red-200 text-red-600 text-sm font-semibold">
-                  {error}
+                <div className="text-center py-16">
+                  <p className="text-red-600 font-semibold">
+                    {error}
+                  </p>
                 </div>
-              ) : clubs.length === 0 ? (
-                <div className="bg-white rounded-xl p-12 text-center border border-dashed border-blue-200 space-y-2">
-                  <p className="text-base font-bold text-blue-950">No clubs found</p>
-                  <p className="text-xs md:text-sm text-gray-500">
-                    Try adjusting your search keywords or category filter.
+              ) : sortedClubs.length === 0 ? (
+                <div className="text-center py-16">
+                  <ImageIcon
+                    size={50}
+                    className="mx-auto text-gray-400 mb-3"
+                  />
+
+                  <h3 className="text-lg font-bold text-gray-700">
+                    No clubs found
+                  </h3>
+
+                  <p className="text-gray-500 text-sm mt-1">
+                    No clubs match your search or selected filters.
+                    Try different filters.
                   </p>
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 pt-2">
-                  {clubs.map((club) => {
-                    const cardImage = club.banner_path || club.logo_path;
-                    return (
-                      <Link key={club._id} to={`/club/${club._id}`}>
-                        <div className="rounded-xl overflow-hidden shadow-sm hover:shadow-md transition-shadow flex flex-col bg-white border border-blue-100 group cursor-pointer h-full">
-                          {/* Club Cover Image */}
-                          <div className="h-44 bg-[#899bb1] group-hover:bg-[#7a8da5] transition-colors flex items-center justify-center overflow-hidden relative">
-                            {cardImage ? (
-                              <img
-                                src={getImageUrl(cardImage)}
-                                alt={club.club_name}
-                                style={{ objectPosition: getImagePosition(cardImage) }}
-                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                              />
-                            ) : (
-                              <ImageIcon size={60} className="text-[#031428]" strokeWidth={1.5} />
-                            )}
-                            <ClubTierBadge
-                              variant="ribbon"
-                              clubTier={club.clubTier}
-                              score={club.gamificationScore}
-                            />
-                            <span className="absolute bottom-2.5 right-2.5 bg-[#031428]/80 backdrop-blur-xs text-white text-[11px] font-semibold px-2.5 py-1 rounded-full flex items-center gap-1">
-                              <Users size={12} />
-                              {club.membership?.length || 0}
-                            </span>
-                          </div>
+                  {paginatedClubs.map((club) => (
+                    <Link
+                      to="/club"
+                      key={club._id}
+                      className="rounded-xl overflow-hidden shadow-sm hover:shadow-md transition-shadow flex flex-col bg-white border border-blue-100 group cursor-pointer"
+                    >
+                      {/* Club Image */}
+                      <div className="h-44 bg-[#899bb1] group-hover:bg-[#7a8da5] transition-colors flex items-center justify-center overflow-hidden">
+                        {club.logo_path ? (
+                          <img
+                            src={club.logo_path}
+                            alt={club.club_name}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <ImageIcon
+                            size={60}
+                            className="text-[#031428]"
+                            strokeWidth={1.5}
+                          />
+                        )}
+                      </div>
 
-                          {/* Club Details Footer */}
-                          <div className="bg-[#031428] p-4 flex justify-between items-center min-h-[5rem] flex-1">
-                            <div className="pr-2 min-w-0">
-                              <h3 className="text-white text-base md:text-lg font-bold leading-tight group-hover:text-[#f0c05a] transition-colors truncate">
-                                {club.club_name}
-                              </h3>
-                              <p className="text-gray-300 text-xs md:text-sm line-clamp-1 mt-0.5">
-                                {club.description || 'No description available.'}
-                              </p>
-                            </div>
-                            <span className="bg-[#f0c05a] text-[#031428] px-3.5 py-1 rounded text-xs font-bold shrink-0 shadow-sm">
-                              {club.category}
-                            </span>
-                          </div>
+                      {/* Club Details */}
+                      <div className="bg-[#031428] p-4 flex justify-between items-center min-h-20">
+                        <div className="pr-2 min-w-0">
+                          <h3 className="text-white text-base md:text-lg font-bold leading-tight group-hover:text-[#f0c05a] transition-colors">
+                            {club.club_name}
+                          </h3>
+
+                          <p className="text-gray-300 text-xs md:text-sm line-clamp-1 mt-0.5">
+                            {club.description || "No description available"}
+                          </p>
                         </div>
-                      </Link>
-                    );
-                  })}
+
+                        <span className="bg-[#f0c05a] text-[#031428] px-3.5 py-1 rounded text-xs font-bold shrink-0 shadow-sm">
+                          {club.category}
+                        </span>
+                      </div>
+                    </Link>
+                  ))}
                 </div>
               )}
 
-              {/* 3. PAGINATION FOOTER */}
-              {!loading && !error && totalPages > 1 && (
+              {/* Pagination */}
+              {!loading && !error && sortedClubs.length > 0 && (
                 <div className="flex justify-center pt-6 pb-2">
-                  <div className="bg-[#e2e8f0]/80 border border-gray-300/60 rounded-2xl px-2 md:px-4 py-2 flex items-center gap-1 md:gap-2 shadow-inner max-w-full overflow-x-auto">
+                  <div className="bg-[#e2e8f0]/80 border border-gray-300/60 rounded-2xl px-2 md:px-4 py-2 flex items-center gap-1 md:gap-2 shadow-inner">
+
+                    {/* Previous Button */}
                     <button
-                      type="button"
-                      onClick={() => setCurrentPage((prev) => Math.max(prev - 1, 1))}
+                      onClick={handlePreviousPage}
                       disabled={currentPage === 1}
-                      className="p-1.5 md:p-2 rounded-lg hover:bg-white text-gray-600 disabled:opacity-40 disabled:hover:bg-transparent transition-colors cursor-pointer"
+                      className="p-1.5 md:p-2 rounded-lg hover:bg-white text-gray-600 disabled:opacity-40 disabled:cursor-not-allowed"
                       title="Previous Page"
                     >
                       <ChevronLeft size={18} />
                     </button>
 
-                    <div className="flex items-center gap-1">
-                      {pages.map((pageNumber) => (
-                        <button
-                          type="button"
-                          key={pageNumber}
-                          onClick={() => setCurrentPage(pageNumber)}
-                          className={`w-8 h-8 md:w-9 md:h-9 rounded-full text-xs md:text-sm font-bold flex items-center justify-center transition-all cursor-pointer ${
-                            currentPage === pageNumber
-                              ? 'bg-[#031428] text-white shadow-md'
-                              : 'text-gray-700 hover:bg-white hover:shadow-sm'
-                          }`}
-                        >
-                          {pageNumber}
-                        </button>
-                      ))}
-                    </div>
+                    {/* Current Page */}
+                    <span className="px-3 text-sm font-semibold text-gray-700">
+                      Page {currentPage} of {totalPages}
+                    </span>
 
+                    {/* Next Button */}
                     <button
-                      type="button"
-                      onClick={() => setCurrentPage((prev) => Math.min(prev + 1, totalPages))}
-                      disabled={currentPage === totalPages}
-                      className="p-1.5 md:p-2 rounded-lg hover:bg-white text-gray-600 disabled:opacity-40 disabled:hover:bg-transparent transition-colors cursor-pointer"
+                      onClick={handleNextPage}
+                      disabled={currentPage >= totalPages}
+                      className="p-1.5 md:p-2 rounded-lg hover:bg-white text-gray-600 disabled:opacity-40 disabled:cursor-not-allowed"
                       title="Next Page"
                     >
                       <ChevronRight size={18} />
                     </button>
+
                   </div>
                 </div>
               )}
+
             </div>
           </div>
         </main>
