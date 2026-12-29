@@ -1,29 +1,8 @@
 import express from "express";
-
 import {
   createClub,
   resubmitClub,
   getExploreClubs,
-} from "../controllers/clubController.js";
-
-import { verifyToken, verifyRole } from "../middleware/authMiddleware.js";
-
-const router = express.Router();
-
-// Get approved clubs for Explore Page
-router.get("/explore", getExploreClubs);
-
-// Create a new club
-router.post("/", verifyToken, verifyRole("Club Admin"), createClub);
-
-// Resubmit a rejected club
-router.patch(
-  "/:clubId/resubmit",
-  verifyToken,
-  verifyRole("Club Admin"),
-  resubmitClub,
-import {
-  createClub,
   getAllClubs,
   getMyJoinedClubs,
   getClubLeaderboard,
@@ -42,36 +21,42 @@ import {
   updateClubMemberRole,
   removeClubMember,
   joinClub,
-  leaveClub
+  leaveClub,
 } from "../controllers/clubController.js";
-
-import {
-  verifyToken,
-  authorize
-} from "../middleware/authMiddleware.js";
+import { verifyToken, authorize } from "../middleware/authMiddleware.js";
 
 const router = express.Router();
 
 router.get("/", getAllClubs);
+router.get("/explore", getExploreClubs);
 router.get("/my-clubs", verifyToken, getMyJoinedClubs);
 router.get("/leaderboard", getClubLeaderboard);
 router.get(
   "/admins/search",
   verifyToken,
-  authorize("search", "ClubAdminAssignment", "Only University Admins can search club admin candidates"),
+  authorize(
+    "search",
+    "ClubAdminAssignment",
+    "Only University Admins can search club admin candidates"
+  ),
   searchClubAdminCandidates
 );
-router.post(
-  "/",
+router.post("/", verifyToken, authorize("create", "Club"), createClub);
+router.patch(
+  "/:clubId/resubmit",
   verifyToken,
-  authorize("create", "Club"),
-  createClub
+  authorize("update", "Club"),
+  resubmitClub
 );
-router.get('/:id', getClubById);
+router.get("/:id", getClubById);
 router.patch(
   "/:id/assign-admin",
   verifyToken,
-  authorize("assign", "ClubAdminAssignment", "Only University Admins can assign a Club Admin"),
+  authorize(
+    "assign",
+    "ClubAdminAssignment",
+    "Only University Admins can assign a Club Admin"
+  ),
   assignClubAdmin
 );
 router.post(
@@ -86,12 +71,7 @@ router.delete(
   authorize("leave", "Club", "Your role cannot leave a club as a member"),
   leaveClub
 );
-router.put(
-  "/:id",
-  verifyToken,
-  authorize("update", "Club"),
-  updateClub
-);
+router.put("/:id", verifyToken, authorize("update", "Club"), updateClub);
 router.put(
   "/:id/banner",
   verifyToken,

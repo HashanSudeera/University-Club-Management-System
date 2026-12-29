@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import {
   Info,
   RefreshCw,
@@ -15,6 +15,7 @@ import api, { authConfig } from "../../services/api.js";
 
 const ClubAdminRequests = () => {
   const { auth } = useAuth();
+  const accessToken = auth?.accessToken;
 
   const [requests, setRequests] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -29,8 +30,8 @@ const ClubAdminRequests = () => {
   });
 
   // Fetch pending club requests
-  const fetchRequests = async () => {
-    if (!auth?.accessToken) {
+  const fetchRequests = useCallback(async () => {
+    if (!accessToken) {
       setLoading(false);
       setError("Please log in as University Admin.");
       return;
@@ -42,7 +43,7 @@ const ClubAdminRequests = () => {
 
       const response = await api.get(
         "/api/admin/club-requests",
-        authConfig(auth.accessToken),
+        authConfig(accessToken),
       );
 
       setRequests(response.data?.data || []);
@@ -53,11 +54,53 @@ const ClubAdminRequests = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [accessToken]);
 
   useEffect(() => {
-    fetchRequests();
-  }, [auth?.accessToken]);
+    let active = true;
+
+    const loadRequests = async () => {
+      if (!accessToken) {
+        if (active) {
+          setLoading(false);
+          setError("Please log in as University Admin.");
+        }
+        return;
+      }
+
+      try {
+        if (active) {
+          setLoading(true);
+          setError("");
+        }
+
+        const response = await api.get(
+          "/api/admin/club-requests",
+          authConfig(accessToken),
+        );
+
+        if (active) {
+          setRequests(response.data?.data || []);
+        }
+      } catch (err) {
+        if (active) {
+          setError(
+            err.response?.data?.message ||
+              "Unable to load pending club requests.",
+          );
+        }
+      } finally {
+        if (active) {
+          setLoading(false);
+        }
+      }
+    };
+
+    loadRequests();
+    return () => {
+      active = false;
+    };
+  }, [accessToken]);
 
   // View club details
   const handleViewDetails = async (clubMongoId) => {

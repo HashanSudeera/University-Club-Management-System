@@ -6,65 +6,46 @@ import {
   Clock,
   Users,
 } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext.jsx";
 
 import TopNavbar from "../../components/Dashboard/TopNavbar.jsx";
 import SideNavbar from "../../components/Dashboard/SideNavbar.jsx";
 import SmallFullCalendar from "../../components/Dashboard/SmallCalendar.jsx";
 
+const API_BASE_URL = "http://localhost:4000";
+
+const getImageUrl = (path) => {
+  if (!path) return "";
+  if (
+    path.startsWith("http://") ||
+    path.startsWith("https://") ||
+    path.startsWith("data:") ||
+    path.startsWith("blob:")
+  ) {
+    return path;
+  }
+  return `${API_BASE_URL}${path.startsWith("/") ? path : `/${path}`}`;
+};
+
+const getImagePosition = (path) => {
+  const match = String(path || "").match(
+    /#pos=(\d+(?:\.\d+)?),(\d+(?:\.\d+)?)$/
+  );
+  return match ? `${match[1]}% ${match[2]}%` : "50% 50%";
+};
+
 const ClubAdminDashboard = () => {
+  const navigate = useNavigate();
   const { auth } = useAuth();
 
   const [adminClubs, setAdminClubs] = useState([]);
   const [joinedClubs, setJoinedClubs] = useState([]);
+  const [events, setEvents] = useState([]);
 
   const [isLoading, setIsLoading] = useState(true);
+  const [loadingEvents, setLoadingEvents] = useState(true);
   const [error, setError] = useState("");
-
-  // Mock upcoming events
-  const eventsList = [
-    {
-      date: "14",
-      month: "OCT",
-      title: "Sport Meeting",
-      time: "4:00 PM - 6:30 PM",
-    },
-    {
-      date: "14",
-      month: "OCT",
-      title: "Sport Meeting",
-      time: "4:00 PM - 6:30 PM",
-    },
-    {
-      date: "14",
-      month: "OCT",
-      title: "Sport Meeting",
-      time: "4:00 PM - 6:30 PM",
-    },
-  ];
-
-  const calendarEvents = [
-    {
-      title: "Sport Meeting",
-      date: "2026-07-14",
-      backgroundColor: "#EF4444",
-    },
-    {
-      title: "Web Dev Workshop",
-      date: "2026-07-18",
-      backgroundColor: "#F59E0B",
-    },
-    {
-      title: "Hackathon Kickoff",
-      date: "2026-07-25",
-      backgroundColor: "#3B82F6",
-    },
-  ];
-
-  const handleDateSelection = (dateStr) => {
-    alert(`You clicked on: ${dateStr}`);
-  };
 
   // Fetch clubs created by the logged-in Club Admin
   useEffect(() => {
@@ -79,20 +60,19 @@ const ClubAdminDashboard = () => {
         setError("");
 
         const response = await axios.get(
-          "http://localhost:4000/api/clubadmin/my-clubs",
+          `${API_BASE_URL}/api/clubadmin/my-clubs`,
           {
             headers: {
               Authorization: `Bearer ${auth.accessToken}`,
             },
             withCredentials: true,
-          },
+          }
         );
 
         setAdminClubs(response.data.data || []);
-      } catch (error) {
-        console.error("Error fetching clubs:", error);
-
-        setError(error.response?.data?.message || "Unable to load your clubs.");
+      } catch (err) {
+        console.error("Error fetching clubs:", err);
+        setError(err.response?.data?.message || "Unable to load your clubs.");
       } finally {
         setIsLoading(false);
       }
@@ -111,13 +91,13 @@ const ClubAdminDashboard = () => {
 
       try {
         const response = await axios.get(
-          "http://localhost:4000/api/clubadmin/joined-clubs",
+          `${API_BASE_URL}/api/clubadmin/joined-clubs`,
           {
             headers: {
               Authorization: `Bearer ${auth.accessToken}`,
             },
             withCredentials: true,
-          },
+          }
         );
 
         // Remove duplicate clubs
@@ -125,18 +105,103 @@ const ClubAdminDashboard = () => {
           new Map(
             (response.data.data || [])
               .filter((club) => club && club._id)
-              .map((club) => [club._id, club]),
-          ).values(),
+              .map((club) => [club._id, club])
+          ).values()
         );
 
         setJoinedClubs(uniqueClubs);
-      } catch (error) {
-        console.error("Error fetching joined clubs:", error);
+      } catch (err) {
+        console.error("Error fetching joined clubs:", err);
       }
     };
 
     fetchJoinedClubs();
   }, [auth?.accessToken]);
+
+  // Fetch live events for admin's managed or joined clubs
+  useEffect(() => {
+    const fetchDashboardEvents = async () => {
+      if (!auth?.accessToken) {
+        setLoadingEvents(false);
+        return;
+      }
+
+      try {
+        const clubRes = await axios.get(`${API_BASE_URL}/api/clubs/my-clubs`, {
+          headers: { Authorization: `Bearer ${auth.accessToken}` },
+          withCredentials: true,
+        });
+        const myClubs = clubRes.data?.data || [];
+
+        const eventRes = await axios.get(`${API_BASE_URL}/api/events`);
+        const allEvents = eventRes.data?.data || [];
+
+        const myClubIds = myClubs.map((c) => c.club_id).filter(Boolean);
+        const myClubMongoIds = myClubs
+          .map((c) => c._id?.toString())
+          .filter(Boolean);
+        const currentUserId = auth?.user?.id || auth?.user?._id;
+
+        const filteredEvents = allEvents.filter((ev) => {
+          const isClubEvent =
+            (ev.club_id && myClubIds.includes(ev.club_id)) ||
+            (ev.club_id && myClubMongoIds.includes(String(ev.club_id)));
+          const isCreator =
+            currentUserId &&
+            (ev.createdBy?._id || ev.createdBy)?.toString() ===
+              String(currentUserId);
+
+          return isClubEvent || isCreator;
+        });
+
+        setEvents(filteredEvents);
+      } catch (err) {
+        console.error("Error loading admin dashboard events:", err);
+      } finally {
+        setLoadingEvents(false);
+      }
+    };
+
+    fetchDashboardEvents();
+  }, [auth?.accessToken, auth?.user?.id, auth?.user?._id]);
+
+  // Format real events for SmallFullCalendar dots
+  const calendarEvents = events.map((event) => ({
+    id: event._id,
+    title: event.title,
+    date: event.date ? new Date(event.date).toISOString().split("T")[0] : "",
+    backgroundColor: event.type === "register" ? "#F59E0B" : "#031428",
+  }));
+
+  // Sort upcoming events: future events first, then recent past events
+  const now = new Date();
+  now.setHours(0, 0, 0, 0);
+
+  const upcomingOnly = events
+    .filter((e) => e.date && new Date(e.date) >= now)
+    .sort((a, b) => new Date(a.date) - new Date(b.date));
+
+  const recentPast = events
+    .filter((e) => e.date && new Date(e.date) < now)
+    .sort((a, b) => new Date(b.date) - new Date(a.date));
+
+  const displayUpcoming = [...upcomingOnly, ...recentPast].slice(0, 4);
+
+  const formatEventDate = (dateString) => {
+    if (!dateString) return { month: "TBD", date: "--", time: "Time TBA" };
+    const d = new Date(dateString);
+    const month = d.toLocaleString("en-US", { month: "short" }).toUpperCase();
+    const date = d.getDate();
+    const time = d.toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    return { month, date, time };
+  };
+
+  const handleDateSelection = () => {
+    navigate("/eventcalendar");
+  };
 
   return (
     <div className="min-h-screen bg-blue-50 font-sans flex flex-col">
@@ -198,10 +263,17 @@ const ClubAdminDashboard = () => {
                       >
                         {/* Club Image */}
                         <div className="h-48 bg-[#899bb1] flex items-center justify-center">
-                          {adminClub.logo_path ? (
+                          {adminClub.banner_path || adminClub.logo_path ? (
                             <img
-                              src={adminClub.logo_path}
+                              src={getImageUrl(
+                                adminClub.banner_path || adminClub.logo_path
+                              )}
                               alt={adminClub.club_name}
+                              style={{
+                                objectPosition: getImagePosition(
+                                  adminClub.banner_path || adminClub.logo_path
+                                ),
+                              }}
                               className="w-full h-full object-cover"
                             />
                           ) : (
@@ -271,7 +343,7 @@ const ClubAdminDashboard = () => {
                           {/* Approved Club */}
                           {adminClub.status === "approved" && (
                             <Link
-                              to="/clubmanage"
+                              to={`/clubmanage/${adminClub.club_id || adminClub._id}`}
                               className="block bg-[#324861] hover:bg-[#405b7a] text-white text-sm font-semibold py-2.5 px-4 rounded-lg transition-colors text-center shadow-inner"
                             >
                               Manage Club
@@ -334,13 +406,23 @@ const ClubAdminDashboard = () => {
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6">
                   {joinedClubs.length > 0 ? (
                     joinedClubs.map((club) => (
-                      <Link to="/club" key={club._id}>
+                      <Link
+                        to={`/club/${club.club_id || club._id}`}
+                        key={club._id}
+                      >
                         <div className="rounded-xl overflow-hidden shadow-sm flex flex-col bg-white border border-blue-100">
                           <div className="h-40 md:h-48 bg-[#899bb1] flex items-center justify-center">
-                            {club.logo_path ? (
+                            {club.banner_path || club.logo_path ? (
                               <img
-                                src={club.logo_path}
+                                src={getImageUrl(
+                                  club.banner_path || club.logo_path
+                                )}
                                 alt={club.club_name}
+                                style={{
+                                  objectPosition: getImagePosition(
+                                    club.banner_path || club.logo_path
+                                  ),
+                                }}
                                 className="w-full h-full object-cover"
                               />
                             ) : (
@@ -384,8 +466,8 @@ const ClubAdminDashboard = () => {
             </div>
           </main>
 
-          {/* Right Sidebar */}
-          <aside className="w-full lg:w-95 bg-blue-50 shrink-0 p-4 md:p-6 lg:border-l border-t lg:border-t-0 border-blue-100/80 space-y-6 order-2">
+          {/* Right Sidebar: Dynamic Calendar & Live Upcoming Events */}
+          <aside className="w-full lg:w-[380px] bg-blue-50 shrink-0 p-4 md:p-6 lg:border-l border-t lg:border-t-0 border-blue-100/80 space-y-6 order-2">
             <div className="max-w-md mx-auto lg:max-w-none">
               <SmallFullCalendar
                 events={calendarEvents}
@@ -395,7 +477,7 @@ const ClubAdminDashboard = () => {
 
             {/* Upcoming Events */}
             <div className="bg-blue-50/80 border border-blue-200/80 rounded-2xl p-5 md:p-6 shadow-sm max-w-md mx-auto lg:max-w-none">
-              <div className="flex justify-between items-center mb-6">
+              <div className="flex justify-between items-center mb-5">
                 <h3 className="text-lg font-bold text-blue-950">
                   Upcoming Events
                 </h3>
@@ -403,30 +485,10 @@ const ClubAdminDashboard = () => {
                 <CalendarIcon size={20} className="text-blue-500" />
               </div>
 
-              <div className="space-y-4">
-                {eventsList.map((event, index) => (
-                  <div key={index} className="flex gap-4 items-center">
-                    <div className="w-12 h-12 md:w-14 md:h-14 bg-blue-200/70 rounded-lg flex flex-col items-center justify-center shrink-0 text-[#031428]">
-                      <span className="text-[10px] font-bold uppercase tracking-wider">
-                        {event.month}
-                      </span>
-
-                      <span className="text-lg md:text-xl font-bold leading-none mt-0.5">
-                        {event.date}
-                      </span>
-                    </div>
-
-                    <div>
-                      <h4 className="font-bold text-base text-blue-950">
-                        {event.title}
-                      </h4>
-
-                      <div className="flex items-center gap-1.5 text-blue-600 font-medium mt-1">
-                        <Clock size={12} />
-
-                        <span className="text-xs md:text-sm">{event.time}</span>
-                      </div>
-                    </div>
+              <div className="space-y-3">
+                {loadingEvents ? (
+                  <div className="py-6 text-center text-xs text-blue-400 font-medium animate-pulse">
+                    Loading upcoming events...
                   </div>
                 ) : displayUpcoming.length === 0 ? (
                   <div className="py-6 text-center text-xs text-gray-400 font-medium">
@@ -436,14 +498,18 @@ const ClubAdminDashboard = () => {
                   displayUpcoming.map((event) => {
                     const { month, date, time } = formatEventDate(event.date);
                     return (
-                      <div 
-                        key={event._id} 
+                      <div
+                        key={event._id}
                         onClick={() => navigate(`/events/${event._id}`)}
                         className="flex gap-3.5 items-center p-2 rounded-xl hover:bg-blue-100/60 transition-all cursor-pointer group"
                       >
                         <div className="w-12 h-12 bg-blue-200/70 group-hover:bg-[#031428] rounded-xl flex flex-col items-center justify-center shrink-0 text-[#031428] group-hover:text-white transition-colors shadow-2xs">
-                          <span className="text-[10px] font-bold uppercase tracking-wider">{month}</span>
-                          <span className="text-lg font-extrabold leading-none mt-0.5">{date}</span>
+                          <span className="text-[10px] font-bold uppercase tracking-wider">
+                            {month}
+                          </span>
+                          <span className="text-lg font-extrabold leading-none mt-0.5">
+                            {date}
+                          </span>
                         </div>
                         <div className="min-w-0 flex-1">
                           <h4 className="font-bold text-sm text-blue-950 group-hover:text-blue-700 transition-colors truncate">
@@ -453,7 +519,9 @@ const ClubAdminDashboard = () => {
                             <Clock size={11} className="shrink-0" />
                             <span className="text-xs truncate">{time}</span>
                             {event.location && (
-                              <span className="text-xs text-gray-400 truncate">• {event.location}</span>
+                              <span className="text-xs text-gray-400 truncate">
+                                • {event.location}
+                              </span>
                             )}
                           </div>
                         </div>
@@ -464,8 +532,8 @@ const ClubAdminDashboard = () => {
               </div>
 
               {/* View Calendar Button */}
-              <button 
-                onClick={() => navigate('/eventcalendar')}
+              <button
+                onClick={() => navigate("/eventcalendar")}
                 className="w-full mt-6 bg-[#031428] hover:bg-blue-900 text-white font-semibold py-3 rounded-xl transition-all text-sm shadow-sm active:scale-98 cursor-pointer"
               >
                 View Calendar

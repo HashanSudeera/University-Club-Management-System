@@ -194,9 +194,6 @@ export const searchClubAdminCandidates = async (req, res) => {
  */
 export const assignClubAdmin = async (req, res) => {
   try {
-    const { club_name, category, description, logo_path, banner_path } =
-      req.body;
-
     const club = await findClubByIdentifier(req.params.id);
     if (!club) {
       return res.status(404).json({
@@ -389,21 +386,29 @@ export const createClub = async (req, res) => {
     }
 
     const adminId = req.user.id;
+    const creator = await User.findById(adminId).select("user_id");
+    if (!creator && !clubadmin_id) {
+      return res.status(404).json({
+        success: false,
+        message: "Authenticated user not found",
+      });
+    }
 
-    // Check whether the admin already has a club
+    const resolvedClubAdminId = clubadmin_id || creator.user_id;
+
+    // Check whether the admin already has a club (match custom user_id or createdBy/ObjectId)
     const existingClub = await Club.findOne({
-      clubadmin_id: adminId,
+      $or: [
+        ...(creator?.user_id ? [{ clubadmin_id: creator.user_id }] : []),
+        { clubadmin_id: adminId },
+        { createdBy: adminId },
+      ],
     });
 
     if (existingClub) {
       return res.status(409).json({
         success: false,
         message: "You have already created a club.",
-    const creator = await User.findById(req.user.id).select("user_id");
-    if (!creator && !clubadmin_id) {
-      return res.status(404).json({
-        success: false,
-        message: "Authenticated user not found"
       });
     }
 
@@ -413,13 +418,12 @@ export const createClub = async (req, res) => {
     const club = await Club.create({
       club_id: clubId,
       club_name,
-      clubadmin_id: clubadmin_id || creator.user_id,
+      clubadmin_id: resolvedClubAdminId,
       category,
       description,
       logo_path,
       banner_path,
       createdBy: adminId,
-      clubadmin_id: adminId,
       status: "pending",
     });
 
@@ -468,8 +472,12 @@ export const resubmitClub = async (req, res) => {
     // Find rejected club belonging to logged-in admin
     const club = await Club.findOne({
       _id: clubId,
-      clubadmin_id: req.user.id,
       status: "rejected",
+      $or: [
+        { createdBy: req.user.id },
+        ...(req.user.user_id ? [{ clubadmin_id: req.user.user_id }] : []),
+        { clubadmin_id: req.user.id },
+      ],
     });
 
     if (!club) {
@@ -522,23 +530,6 @@ export const getExploreClubs = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Unable to retrieve clubs.",
-    });
-  }
-};
-      createdBy: req.user.id,
-      status: "pending",
-    });
-
-    res.status(201).json({
-      success: true,
-      message: "Club created successfully and sent for approval",
-      data: club,
-    });
-  } catch (error) {
-    console.error("Error creating club:", error);
-    res.status(500).json({
-      success: false,
-      message: "Server error",
     });
   }
 };

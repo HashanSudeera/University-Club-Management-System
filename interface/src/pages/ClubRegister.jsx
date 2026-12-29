@@ -1,12 +1,8 @@
-import React from 'react';
-import TopNavbar from '../components/Dashboard/TopNavbar';
-import SideNavbar from '../components/Dashboard/SideNavbar';
-
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import axios from "axios";
 import { useAuth } from "../context/AuthContext";
 import { useLocation, useNavigate } from "react-router-dom";
-import Navbar from "../components/Dashboard/TopNavbar";
+import TopNavbar from "../components/Dashboard/TopNavbar";
 import SideNavbar from "../components/Dashboard/SideNavbar";
 
 function ClubRegister() {
@@ -19,29 +15,16 @@ function ClubRegister() {
   const isEditMode = Boolean(existingClub?._id);
 
   const [formData, setFormData] = useState({
-    club_name: "",
-    category: "",
-    description: "",
-    logo_path: "",
-    banner_path: "",
+    club_name: existingClub?.club_name || "",
+    category: existingClub?.category || "",
+    description: existingClub?.description || "",
+    logo_path: existingClub?.logo_path || "",
+    banner_path: existingClub?.banner_path || "",
   });
 
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-
-  // Load existing club details when editing
-  useEffect(() => {
-    if (existingClub) {
-      setFormData({
-        club_name: existingClub.club_name || "",
-        category: existingClub.category || "",
-        description: existingClub.description || "",
-        logo_path: existingClub.logo_path || "",
-        banner_path: existingClub.banner_path || "",
-      });
-    }
-  }, [existingClub]);
 
   const handleChange = (e) => {
     setFormData({

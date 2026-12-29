@@ -1,6 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import axios from 'axios';
 import {
   Image as ImageIcon,
   Search,
@@ -263,14 +262,12 @@ const ClubExplore = () => {
                     onClick={() =>
                       setIsFilterOpen((prev) => !prev)
                     }
-                    className="bg-[#f1f5f9] hover:bg-[#e2e8f0] text-gray-700 p-3 rounded-lg transition-colors flex items-center justify-center shrink-0 border border-transparent hover:border-gray-300"
+                    className="bg-[#f1f5f9] hover:bg-[#e2e8f0] text-gray-700 px-3.5 py-3 rounded-lg transition-colors flex items-center gap-2 shrink-0 border border-transparent hover:border-gray-300 cursor-pointer text-sm font-medium"
                     title="Filter Options"
                     aria-expanded={isFilterOpen}
                   >
                     <SlidersHorizontal size={18} />
-                    <span className="hidden sm:inline">
-                      {sortOrder === 'newest' ? 'Newest' : 'A–Z'}
-                    </span>
+                    <span className="hidden sm:inline">Filters</span>
                   </button>
                 </div>
               </div>
@@ -363,7 +360,7 @@ const ClubExplore = () => {
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 pt-2">
                   {paginatedClubs.map((club) => (
                     <Link
-                      to="/club"
+                      to={`/club/${club.club_id || club._id}`}
                       key={club._id}
                       className="rounded-xl overflow-hidden shadow-sm hover:shadow-md transition-shadow flex flex-col bg-white border border-blue-100 group cursor-pointer"
                     >
