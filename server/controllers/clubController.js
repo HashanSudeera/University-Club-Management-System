@@ -509,6 +509,8 @@ export const resubmitClub = async (req, res) => {
     club.logo_path = logo_path;
     club.banner_path = banner_path;
     club.status = "pending";
+    club.rejectionFeedback = "";
+    club.reviewedAt = null;
 
     await club.save();
 

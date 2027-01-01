@@ -53,6 +53,17 @@ const ClubSchema = new mongoose.Schema(
       default: true
     },
 
+    rejectionFeedback: {
+      type: String,
+      trim: true,
+      default: ""
+    },
+
+    reviewedAt: {
+      type: Date,
+      default: null
+    },
+
     membership: [
       {
         type: mongoose.Schema.Types.ObjectId,

@@ -433,10 +433,21 @@ const ClubAdminDashboard = () => {
                           {/* Rejected Club - Edit and Resubmit */}
                           {adminClub.status === "rejected" && (
                             <div className="space-y-3">
-                              <p className="text-red-300 text-sm text-center">
-                                This club request was rejected. You can edit and
-                                resubmit your club.
-                              </p>
+                              {adminClub.rejectionFeedback ? (
+                                <div className="rounded-lg bg-red-950/60 border border-red-400/40 p-3 text-left">
+                                  <p className="text-[11px] font-bold uppercase tracking-wider text-red-300 mb-1">
+                                    University Admin Feedback
+                                  </p>
+                                  <p className="text-xs text-red-100 leading-relaxed whitespace-pre-wrap">
+                                    {adminClub.rejectionFeedback}
+                                  </p>
+                                </div>
+                              ) : (
+                                <p className="text-red-300 text-sm text-center">
+                                  This club request was rejected. You can edit and
+                                  resubmit your club.
+                                </p>
+                              )}
 
                               <Link
                                 to="/clubRegister"
