@@ -31,7 +31,8 @@ const getPosterUrl = (path) => {
   if (
     path.startsWith('http://') ||
     path.startsWith('https://') ||
-    path.startsWith('data:')
+    path.startsWith('data:') ||
+    path.startsWith('blob:')
   ) {
     return path;
   }
@@ -645,7 +646,7 @@ const EventList = () => {
                     <div className="grid grid-cols-1 gap-6">
                       {myRegistrations.map((reg) => {
                         const event = reg.event_id;
-                        const ticketUrl = reg.ticket_path ? `http://localhost:4000${reg.ticket_path}` : null;
+                        const ticketUrl = reg.ticket_path ? getPosterUrl(reg.ticket_path) : null;
                         const eventId = event?._id || event;
 
                         return (

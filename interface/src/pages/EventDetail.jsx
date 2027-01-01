@@ -44,7 +44,8 @@ const getPosterUrl = (path) => {
   if (
     path.startsWith('http://') ||
     path.startsWith('https://') ||
-    path.startsWith('data:')
+    path.startsWith('data:') ||
+    path.startsWith('blob:')
   ) {
     return path;
   }
@@ -612,14 +613,14 @@ const EventDetail = () => {
                           {ticket ? (
                             <div className="space-y-3">
                               <img
-                                src={`http://localhost:4000${ticket}`}
+                                src={getPosterUrl(ticket)}
                                 alt="Event Ticket"
                                 className="mx-auto rounded-xl shadow-md border border-gray-200 max-w-sm w-full"
                               />
                               <div className="flex flex-wrap items-center justify-center gap-2.5">
                                 <button
                                   type="button"
-                                  onClick={() => handleDownloadTicket(`http://localhost:4000${ticket}`, `Pass-${event.title || 'Event'}.png`)}
+                                  onClick={() => handleDownloadTicket(getPosterUrl(ticket), `Pass-${event.title || 'Event'}.png`)}
                                   className="inline-flex items-center gap-2 bg-[#031428] text-white px-5 py-2.5 rounded-xl text-xs font-bold hover:bg-blue-900 transition-all shadow-sm active:scale-95 cursor-pointer"
                                 >
                                   <Download size={15} className="text-amber-400" /> Download Ticket Pass

@@ -9,6 +9,7 @@ import {
   createAndEmitNotification,
   notifyUsers,
 } from "../utils/notify.js";
+import { deleteStoredAsset } from "../utils/cloudinary.js";
 
 // Get User Statistics
 export const getUserStats = async (req, res) => {
@@ -323,6 +324,9 @@ export const deleteClubByAdmin = async (req, res) => {
     const memberDocs = await Membership.find({ club_id: club._id })
       .select("user_id")
       .lean();
+    const clubPosts = club.club_post?.length
+      ? await ClubPost.find({ _id: { $in: club.club_post } }).select("post_image").lean()
+      : [];
     const affectedUserIds = [
       ...(club.createdBy ? [club.createdBy] : []),
       ...memberDocs.map((m) => m.user_id),
@@ -340,6 +344,11 @@ export const deleteClubByAdmin = async (req, res) => {
     ]);
 
     await Club.findByIdAndDelete(club._id);
+    await Promise.all([
+      deleteStoredAsset(club.logo_path),
+      deleteStoredAsset(club.banner_path),
+      ...clubPosts.map((p) => deleteStoredAsset(p.post_image)),
+    ]);
 
     notifyUsers(affectedUserIds, {
       senderId: req.user?.id,

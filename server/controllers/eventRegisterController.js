@@ -8,6 +8,7 @@ import getNextSequence from "../utils/generateId.js";
 import User from "../models/User.js";
 import generateTicket from "../utils/generateTicket.js";
 import { awardXP } from "../utils/gamification.js";
+import { deleteFromCloudinary, isCloudinaryUrl } from "../utils/cloudinary.js";
 import {
   defineAbilityFor,
   toEventSubject,
@@ -217,10 +218,14 @@ export const cancelRegistration = async (req, res) => {
     );
 
     if (registration.ticket_path) {
-      const fileName = path.basename(registration.ticket_path);
-      const filePath = path.join(process.cwd(), "tickets", fileName);
-      if (fs.existsSync(filePath)) {
-        fs.unlinkSync(filePath);
+      if (isCloudinaryUrl(registration.ticket_path)) {
+        await deleteFromCloudinary(registration.ticket_path);
+      } else {
+        const fileName = path.basename(registration.ticket_path);
+        const filePath = path.join(process.cwd(), "tickets", fileName);
+        if (fs.existsSync(filePath)) {
+          fs.unlinkSync(filePath);
+        }
       }
     }
 

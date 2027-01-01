@@ -4,6 +4,15 @@ import axios from 'axios';
 import { UploadCloud, Link2, X, Trash2, Move, RotateCcw } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
+const API_BASE_URL = 'http://localhost:4000';
+
+const DEFAULT_FOLDER_BY_VARIANT = {
+  logo: 'club-logo',
+  banner: 'club-banner',
+  post: 'club-post',
+  poster: 'event-poster',
+};
+
 const clamp = (val, min, max) => Math.min(max, Math.max(min, val));
 
 const parseInitialPosition = (src = '') => {
@@ -92,6 +101,7 @@ function ImageUploadModalContent({
   initialCaption,
   initialImage,
   previewVariant,
+  folder,
   onSelectImage,
   onSuccess,
 }) {
@@ -219,7 +229,30 @@ function ImageUploadModalContent({
     try {
       setUploading(true);
       setError('');
-      const finalValue = await getFinalImageValue();
+      let finalValue = await getFinalImageValue();
+      const token = auth?.accessToken || localStorage.getItem('token');
+      const resolvedFolder =
+        folder || DEFAULT_FOLDER_BY_VARIANT[previewVariant] || 'club-post';
+
+      // Upload local device images directly to Cloudinary in the mapped ClubLink subfolder
+      if (activeTab === 'device' && finalValue && finalValue.startsWith('data:image/')) {
+        const cloudRes = await axios.post(
+          `${API_BASE_URL}/api/upload`,
+          {
+            image: finalValue,
+            folder: resolvedFolder,
+          },
+          {
+            headers: {
+              ...(token && { Authorization: `Bearer ${token}` }),
+            },
+          }
+        );
+        if (!cloudRes?.data?.url) {
+          throw new Error('Cloudinary did not return an image URL.');
+        }
+        finalValue = cloudRes.data.url;
+      }
 
       // Picker mode: return selected image string to caller
       if (onSelectImage) {
@@ -229,7 +262,6 @@ function ImageUploadModalContent({
       }
 
       // Direct upload mode (when uploadUrl is provided)
-      const token = auth?.accessToken || localStorage.getItem('token');
       const res = await axios({
         method,
         url: uploadUrl,
@@ -245,7 +277,9 @@ function ImageUploadModalContent({
       if (onSuccess) onSuccess(res.data);
       onClose();
     } catch (err) {
-      setError(err.response?.data?.message || 'Upload failed. Please try again.');
+      setError(
+        err.response?.data?.message || err.message || 'Upload failed. Please try again.'
+      );
     } finally {
       setUploading(false);
     }
@@ -532,6 +566,7 @@ function ImageUploadModal({
   initialCaption = '',
   initialImage = '',
   previewVariant = 'post',
+  folder,
   onSelectImage,
   onSuccess,
 }) {
@@ -539,7 +574,7 @@ function ImageUploadModal({
 
   return (
     <ImageUploadModalContent
-      key={`${previewVariant}-${initialImage}-${initialCaption}`}
+      key={`${previewVariant}-${folder || ''}-${initialImage}-${initialCaption}`}
       onClose={onClose}
       title={title}
       uploadUrl={uploadUrl}
@@ -549,6 +584,7 @@ function ImageUploadModal({
       initialCaption={initialCaption}
       initialImage={initialImage}
       previewVariant={previewVariant}
+      folder={folder}
       onSelectImage={onSelectImage}
       onSuccess={onSuccess}
     />

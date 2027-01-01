@@ -1,6 +1,12 @@
 import User from "../models/User.js";
 import bcrypt from "bcrypt";
 import { defineAbilityFor, toUserProfileSubject } from "../rbac/ability.js";
+import {
+  CLOUDINARY_FOLDERS,
+  uploadMulterFileToCloudinary,
+  uploadImageValueToCloudinary,
+  deleteReplacedAsset,
+} from "../utils/cloudinary.js";
 
 // Update user profile (scoped via CASL UserProfile ability)
 export const updateUserProfile = async (req, res) => {
@@ -90,9 +96,17 @@ export const uploadProfilePhoto = async (req, res) => {
       return res.status(400).json({ message: "Please select an image file or provide an image URL" });
     }
 
+    const existingUser = await User.findById(targetUserId).select("profilePhoto").lean();
+    if (!existingUser) {
+      return res.status(404).json({ message: "User not found" });
+    }
+
     const photoPath = req.file
-      ? `/uploads/profiles/${req.file.filename}`
-      : String(req.body.profilePhoto || req.body.photo).trim();
+      ? await uploadMulterFileToCloudinary(req.file, CLOUDINARY_FOLDERS.USER_AVATAR)
+      : await uploadImageValueToCloudinary(
+          String(req.body.profilePhoto || req.body.photo).trim(),
+          CLOUDINARY_FOLDERS.USER_AVATAR
+        );
 
     const updatedUser = await User.findByIdAndUpdate(
       targetUserId,
@@ -103,6 +117,8 @@ export const uploadProfilePhoto = async (req, res) => {
     if (!updatedUser) {
       return res.status(404).json({ message: "User not found" });
     }
+
+    await deleteReplacedAsset(existingUser.profilePhoto, updatedUser.profilePhoto);
 
     res.status(200).json({
       message: "Profile photo updated",

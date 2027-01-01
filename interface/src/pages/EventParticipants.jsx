@@ -38,6 +38,19 @@ import SideNavbar from '../components/Dashboard/SideNavbar.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import UserAvatar from '../components/UserAvatar.jsx';
 
+const resolveAssetUrl = (path) => {
+  if (!path) return '';
+  if (
+    path.startsWith('http://') ||
+    path.startsWith('https://') ||
+    path.startsWith('data:') ||
+    path.startsWith('blob:')
+  ) {
+    return path;
+  }
+  return `http://localhost:4000${path.startsWith('/') ? path : `/${path}`}`;
+};
+
 // Executive Color Palette for Charts
 const CHART_COLORS = [
   '#031428', // Deep Navy
@@ -1058,7 +1071,7 @@ const EventParticipants = () => {
                       <div className="p-6 flex flex-col items-center">
                         {selectedTicketParticipant.ticket_path ? (
                           <img 
-                            src={`http://localhost:4000${selectedTicketParticipant.ticket_path}`}
+                            src={resolveAssetUrl(selectedTicketParticipant.ticket_path)}
                             alt="Entrance Pass"
                             className="w-full rounded-2xl border border-gray-200 shadow-md"
                           />
@@ -1081,7 +1094,7 @@ const EventParticipants = () => {
                             type="button"
                             onClick={() =>
                               handleDownloadTicket(
-                                `http://localhost:4000${selectedTicketParticipant.ticket_path}`,
+                                resolveAssetUrl(selectedTicketParticipant.ticket_path),
                                 `Ticket-${selectedTicketParticipant.eventReg_id}.png`
                               )
                             }

@@ -2,14 +2,13 @@ import QRCode from "qrcode";
 import { createCanvas, loadImage } from "canvas";
 import fs from "fs";
 import path from "path";
+import {
+  CLOUDINARY_FOLDERS,
+  isCloudinaryConfigured,
+  uploadBufferToCloudinary,
+} from "./cloudinary.js";
 
 const generateTicket = async ({ eventReg_id, userName, eventTitle, eventDate, eventLocation }) => {
-
-  // Create tickets folder 
-  const ticketsDir = path.join(process.cwd(), "tickets");
-  if (!fs.existsSync(ticketsDir)) {
-    fs.mkdirSync(ticketsDir, { recursive: true });
-  }
 
   // QR code data
   const qrData = JSON.stringify({
@@ -66,10 +65,26 @@ const generateTicket = async ({ eventReg_id, userName, eventTitle, eventDate, ev
   ctx.font = "12px Arial";
   ctx.fillText("Show this pass at the entrance", 155, 289);
 
-  // Save to file
+  // Build PNG buffer for ticket
   const fileName = `ticket-${eventReg_id}.png`;
-  const filePath = path.join(ticketsDir, fileName);
   const buffer = canvas.toBuffer("image/png");
+
+  // Upload ticket pass to Cloudinary (ClubLink/tickets) when configured
+  if (isCloudinaryConfigured()) {
+    const uploadResult = await uploadBufferToCloudinary(buffer, CLOUDINARY_FOLDERS.TICKETS, {
+      public_id: `ticket-${eventReg_id}`,
+      overwrite: true,
+      format: "png",
+    });
+    return uploadResult.secure_url;
+  }
+
+  // Fallback to local disk storage only if Cloudinary is not configured
+  const ticketsDir = path.join(process.cwd(), "tickets");
+  if (!fs.existsSync(ticketsDir)) {
+    fs.mkdirSync(ticketsDir, { recursive: true });
+  }
+  const filePath = path.join(ticketsDir, fileName);
   fs.writeFileSync(filePath, buffer);
 
   return `/tickets/${fileName}`;

@@ -21,6 +21,13 @@ import {
   notifyClubMembers,
   notifyRole,
 } from "../utils/notify.js";
+import {
+  CLOUDINARY_FOLDERS,
+  uploadImageValueToCloudinary,
+  uploadMulterFileToCloudinary,
+  deleteStoredAsset,
+  deleteReplacedAsset,
+} from "../utils/cloudinary.js";
 import mongoose from "mongoose";
 
 /** GET: http://localhost:4000/api/clubs/my-clubs
@@ -420,14 +427,23 @@ export const createClub = async (req, res) => {
     const clubId = await getNextSequence("club_id", "CLB");
     const membershipId = await getNextSequence("membership_id", "MEM");
 
+    const resolvedLogoPath = await uploadImageValueToCloudinary(
+      logo_path,
+      CLOUDINARY_FOLDERS.CLUB_LOGO
+    );
+    const resolvedBannerPath = await uploadImageValueToCloudinary(
+      banner_path,
+      CLOUDINARY_FOLDERS.CLUB_BANNER
+    );
+
     const club = await Club.create({
       club_id: clubId,
       club_name,
       clubadmin_id: resolvedClubAdminId,
       category,
       description,
-      logo_path,
-      banner_path,
+      logo_path: resolvedLogoPath,
+      banner_path: resolvedBannerPath,
       createdBy: adminId,
       status: "pending",
     });
@@ -503,16 +519,31 @@ export const resubmitClub = async (req, res) => {
     }
 
     // Update club details and send for approval again
+    const previousLogo = club.logo_path;
+    const previousBanner = club.banner_path;
+    const resolvedLogoPath = await uploadImageValueToCloudinary(
+      logo_path,
+      CLOUDINARY_FOLDERS.CLUB_LOGO
+    );
+    const resolvedBannerPath = await uploadImageValueToCloudinary(
+      banner_path,
+      CLOUDINARY_FOLDERS.CLUB_BANNER
+    );
+
     club.club_name = club_name;
     club.category = category;
     club.description = description;
-    club.logo_path = logo_path;
-    club.banner_path = banner_path;
+    club.logo_path = resolvedLogoPath;
+    club.banner_path = resolvedBannerPath;
     club.status = "pending";
     club.rejectionFeedback = "";
     club.reviewedAt = null;
 
     await club.save();
+    await Promise.all([
+      deleteReplacedAsset(previousLogo, club.logo_path),
+      deleteReplacedAsset(previousBanner, club.banner_path),
+    ]);
 
     notifyRole("Uni Admin", {
       senderId: req.user.id,
@@ -804,7 +835,9 @@ export const uploadClubPost = async (req, res) => {
     const body = req.body || {};
     const clubIdentifier = req.params.id || req.params.clubId || body.club_id;
     const { post_title, description, post_image, publish_date, commentsEnabled } = body;
-    const imagePath = req.file ? req.file.path : post_image;
+    const imagePath = req.file
+      ? await uploadMulterFileToCloudinary(req.file, CLOUDINARY_FOLDERS.CLUB_POST)
+      : await uploadImageValueToCloudinary(post_image, CLOUDINARY_FOLDERS.CLUB_POST);
 
     // 1. Validate required fields
     if (!clubIdentifier) {
@@ -933,10 +966,19 @@ export const updateClubPost = async (req, res) => {
       post.description = description;
     }
 
+    const previousPostImage = post.post_image;
+    const imageWasUpdated = Boolean(req.file || post_image !== undefined);
+
     if (req.file) {
-      post.post_image = req.file.path;
+      post.post_image = await uploadMulterFileToCloudinary(
+        req.file,
+        CLOUDINARY_FOLDERS.CLUB_POST
+      );
     } else if (post_image !== undefined) {
-      post.post_image = post_image;
+      post.post_image = await uploadImageValueToCloudinary(
+        post_image,
+        CLOUDINARY_FOLDERS.CLUB_POST
+      );
     }
 
     if (publish_date !== undefined) {
@@ -948,6 +990,9 @@ export const updateClubPost = async (req, res) => {
     }
 
     const updatedPost = await post.save();
+    if (imageWasUpdated) {
+      await deleteReplacedAsset(previousPostImage, updatedPost.post_image);
+    }
     await updatedPost.populate([
       { path: "comments.user_id", select: "user_id firstName lastName profilePhoto" },
       { path: "reactions.user_id", select: "user_id firstName lastName profilePhoto" }
@@ -1002,6 +1047,7 @@ export const deleteClubPost = async (req, res) => {
       ClubPost.deleteOne({ _id: post._id }),
       Club.updateOne({ _id: club._id }, { $pull: { club_post: post._id } })
     ]);
+    await deleteStoredAsset(post.post_image);
 
     const clubGamification = await recalculateClubGamification(club._id);
 
@@ -1040,8 +1086,12 @@ const updateClubMediaField = async (req, res, { schemaField, bodyKeys, label }) 
     }
 
     const body = req.body || {};
+    const targetFolder =
+      schemaField === "banner_path"
+        ? CLOUDINARY_FOLDERS.CLUB_BANNER
+        : CLOUDINARY_FOLDERS.CLUB_LOGO;
     const mediaPath = req.file
-      ? req.file.path
+      ? await uploadMulterFileToCloudinary(req.file, targetFolder)
       : bodyKeys.map((key) => body[key]).find((val) => val !== undefined);
 
     if (!mediaPath || !String(mediaPath).trim()) {
@@ -1051,8 +1101,12 @@ const updateClubMediaField = async (req, res, { schemaField, bodyKeys, label }) 
       });
     }
 
-    club[schemaField] = String(mediaPath).trim();
+    const previousMediaUrl = club[schemaField];
+    club[schemaField] = req.file
+      ? mediaPath
+      : await uploadImageValueToCloudinary(String(mediaPath).trim(), targetFolder);
     const updatedClub = await club.save();
+    await deleteReplacedAsset(previousMediaUrl, updatedClub[schemaField]);
 
     res.status(200).json({
       success: true,
@@ -1148,9 +1202,21 @@ export const updateClub = async (req, res) => {
       club.category = String(category).trim();
     }
 
+    const previousLogo = club.logo_path;
+    const previousBanner = club.banner_path;
     if (description !== undefined) club.description = String(description);
-    if (logo_path !== undefined) club.logo_path = String(logo_path).trim();
-    if (banner_path !== undefined) club.banner_path = String(banner_path).trim();
+    if (logo_path !== undefined) {
+      club.logo_path = await uploadImageValueToCloudinary(
+        String(logo_path).trim(),
+        CLOUDINARY_FOLDERS.CLUB_LOGO
+      );
+    }
+    if (banner_path !== undefined) {
+      club.banner_path = await uploadImageValueToCloudinary(
+        String(banner_path).trim(),
+        CLOUDINARY_FOLDERS.CLUB_BANNER
+      );
+    }
 
     if (section_order !== undefined) {
       if (!Array.isArray(section_order)) {
@@ -1168,6 +1234,10 @@ export const updateClub = async (req, res) => {
     }
 
     const updatedClub = await club.save();
+    await Promise.all([
+      logo_path !== undefined ? deleteReplacedAsset(previousLogo, updatedClub.logo_path) : Promise.resolve(),
+      banner_path !== undefined ? deleteReplacedAsset(previousBanner, updatedClub.banner_path) : Promise.resolve(),
+    ]);
 
     res.status(200).json({
       success: true,

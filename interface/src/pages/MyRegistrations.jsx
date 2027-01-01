@@ -6,6 +6,19 @@ import TopNavbar from '../components/Dashboard/TopNavbar.jsx';
 import SideNavbar from '../components/Dashboard/SideNavbar.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 
+const resolveAssetUrl = (path) => {
+  if (!path) return '';
+  if (
+    path.startsWith('http://') ||
+    path.startsWith('https://') ||
+    path.startsWith('data:') ||
+    path.startsWith('blob:')
+  ) {
+    return path;
+  }
+  return `http://localhost:4000${path.startsWith('/') ? path : `/${path}`}`;
+};
+
 const MyRegistrations = () => {
   const { auth } = useAuth();
   const [registrations, setRegistrations] = useState([]);
@@ -144,7 +157,7 @@ const MyRegistrations = () => {
               <div className="grid grid-cols-1 gap-6">
                 {registrations.map((reg) => {
                   const event = reg.event_id;
-                  const ticketUrl = reg.ticket_path ? `http://localhost:4000${reg.ticket_path}` : null;
+                  const ticketUrl = reg.ticket_path ? resolveAssetUrl(reg.ticket_path) : null;
 
                   return (
                     <div
