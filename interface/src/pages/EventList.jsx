@@ -39,11 +39,6 @@ const getPosterUrl = (path) => {
   return `http://localhost:4000${path.startsWith('/') ? path : `/${path}`}`;
 };
 
-const getPosterPosition = (path) => {
-  const match = String(path || '').match(/#pos=(\d+(?:\.\d+)?),(\d+(?:\.\d+)?)$/);
-  return match ? `${match[1]}% ${match[2]}%` : '50% 50%';
-};
-
 const EventList = () => {
   const [activeTab, setActiveTab] = useState('explore'); // 'explore', 'my-events', or 'registrations'
   const [events, setEvents] = useState([]);
@@ -512,23 +507,30 @@ const EventList = () => {
                                 : 'border border-blue-100'
                             }`}
                           >
-                            {/* Banner Image */}
-                            <div className="h-36 bg-[#031428] flex items-center justify-center overflow-hidden relative">
+                            {/* Event Poster (Full Uncropped Image) */}
+                            <div className="h-60 bg-[#031428] flex items-center justify-center overflow-hidden relative">
                               {event.poster_path ? (
-                                <img
-                                  src={getPosterUrl(event.poster_path)}
-                                  alt={event.title}
-                                  style={{ objectPosition: getPosterPosition(event.poster_path) }}
-                                  onError={(e) => { e.target.style.display = 'none'; }}
-                                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                                />
+                                <>
+                                  <img
+                                    src={getPosterUrl(event.poster_path)}
+                                    alt=""
+                                    aria-hidden="true"
+                                    className="absolute inset-0 w-full h-full object-cover blur-2xl opacity-35 scale-110 pointer-events-none"
+                                  />
+                                  <img
+                                    src={getPosterUrl(event.poster_path)}
+                                    alt={event.title}
+                                    onError={(e) => { e.target.style.display = 'none'; }}
+                                    className="relative z-10 w-full h-full object-contain group-hover:scale-105 transition-transform duration-300"
+                                  />
+                                </>
                               ) : (
                                 <span className="text-amber-200 text-5xl font-black opacity-20">EVT</span>
                               )}
 
                               {/* Top Left: Iconic Owner Pill */}
                               {owned && (
-                                <div className="absolute top-3 left-3 z-10">
+                                <div className="absolute top-3 left-3 z-20">
                                   <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-black tracking-wider uppercase shadow-md border border-amber-400/50 bg-[#031428]/90 text-amber-300 backdrop-blur-md">
                                     <Crown size={11} className="text-amber-400 shrink-0" />
                                     <span>Your Event</span>
@@ -537,7 +539,7 @@ const EventList = () => {
                               )}
 
                               {/* Top Right: Iconic Glassmorphic Badge */}
-                              <div className="absolute top-3 right-3 z-10">
+                              <div className="absolute top-3 right-3 z-20">
                                 {event.type === 'register' ? (
                                   <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold tracking-wider uppercase shadow-md border border-emerald-400/40 bg-[#031428]/85 text-emerald-300 backdrop-blur-md">
                                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>

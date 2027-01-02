@@ -25,7 +25,10 @@ import {
   Frown,
   GripVertical,
   RotateCcw,
+  ArrowLeft,
 } from 'lucide-react';
+import Navbar from '../components/Navbar';
+import Footer from '../components/Footer';
 import TopNavbar from '../components/Dashboard/TopNavbar';
 import SideNavbar from '../components/Dashboard/SideNavbar';
 import ImageUploadModal from '../components/ImageUploadModal';
@@ -210,6 +213,7 @@ function ClubPage() {
   const token = auth?.accessToken || localStorage.getItem('token');
   const ability = useAbility();
   const currentUser = useMemo(() => auth?.user || getCurrentUser(), [auth?.user]);
+  const isGuest = !currentUser && !token;
 
   useEffect(() => {
     const fetchClub = async () => {
@@ -748,13 +752,14 @@ function ClubPage() {
   if (loading) {
     return (
       <div className="min-h-screen bg-[#eef1f6] font-sans flex flex-col">
-        <TopNavbar />
+        {isGuest ? <Navbar /> : <TopNavbar />}
         <div className="flex flex-1">
-          <SideNavbar />
+          {!isGuest && <SideNavbar />}
           <main className="flex-1 flex items-center justify-center p-8">
             <p className="text-sm font-semibold text-gray-500">Loading club details...</p>
           </main>
         </div>
+        {isGuest && <Footer />}
       </div>
     );
   }
@@ -762,16 +767,20 @@ function ClubPage() {
   if (error || !club) {
     return (
       <div className="min-h-screen bg-[#eef1f6] font-sans flex flex-col">
-        <TopNavbar />
+        {isGuest ? <Navbar /> : <TopNavbar />}
         <div className="flex flex-1">
-          <SideNavbar />
+          {!isGuest && <SideNavbar />}
           <main className="flex-1 flex flex-col items-center justify-center p-8 gap-3">
             <p className="text-sm font-semibold text-red-500">{error || 'Club not found'}</p>
-            <Link to="/explore" className="text-xs font-semibold text-blue-600 hover:underline">
-              ← Back to Club Explore
+            <Link
+              to={isGuest ? '/' : '/explore'}
+              className="text-xs font-semibold text-blue-600 hover:underline"
+            >
+              {isGuest ? '← Back to Home' : '← Back to Club Explore'}
             </Link>
           </main>
         </div>
+        {isGuest && <Footer />}
       </div>
     );
   }
@@ -781,7 +790,18 @@ function ClubPage() {
       new Date(b.publishedAt || b.createdAt || 0) -
       new Date(a.publishedAt || a.createdAt || 0)
   );
-  const events = club.event || [];
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
+  const events = isGuest
+    ? (club.event || [])
+        .filter(
+          (ev) =>
+            ev &&
+            String(ev.status || '').toLowerCase() !== 'completed' &&
+            (!ev.date || new Date(ev.date) >= startOfToday)
+        )
+        .sort((a, b) => new Date(a.date || 0) - new Date(b.date || 0))
+    : club.event || [];
   const activities = [...(club.club_post || [])].sort(
     (a, b) => new Date(b.publish_date || b.createdAt || 0) - new Date(a.publish_date || a.createdAt || 0)
   );
@@ -1634,15 +1654,24 @@ function ClubPage() {
     <div className="min-h-screen bg-[#eef1f6] font-sans flex flex-col">
       <Toaster position="top-right" reverseOrder={false} />
       {/* Top Navigation */}
-      <TopNavbar />
+      {isGuest ? <Navbar /> : <TopNavbar />}
 
       <div className="flex flex-1 flex-col md:flex-row overflow-hidden">
-        {/* Sidebar Navigation */}
-        <SideNavbar />
+        {/* Sidebar Navigation (logged-in users only) */}
+        {!isGuest && <SideNavbar />}
 
         {/* Main Content Area */}
         <main className="flex-1 p-4 md:p-6 lg:p-8 overflow-y-auto">
           <div className="max-w-6xl mx-auto space-y-6">
+            {isGuest && (
+              <Link
+                to="/"
+                className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#0b1b32] hover:text-blue-700 transition-colors"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                Back to Home
+              </Link>
+            )}
             {/* ==================== ADMIN VIEW MODE SWITCHER ==================== */}
             {isClubAdmin && (
               <div className="bg-white px-5 py-3 rounded-2xl shadow-sm border border-gray-200 flex flex-wrap items-center justify-between gap-3">
@@ -1828,36 +1857,49 @@ function ClubPage() {
                 {/* Right: Roster Avatars + Action Buttons */}
                 <div className="flex flex-wrap items-center gap-5 w-full lg:w-auto justify-between lg:justify-end">
                   <div className="flex items-center gap-3">
-                    <div className="flex -space-x-2">
-                      {members.slice(0, 3).map((m, idx) => {
-                        const u = typeof m.user_id === 'object' ? m.user_id : m.user;
-                        const label = u?.firstName
-                          ? `${u.firstName} ${u.lastName || ''}`
-                          : u?.name || m.name || 'M';
-                        return (
-                          <UserAvatar
-                            key={m._id || idx}
-                            src={u?.profilePhoto}
-                            name={label}
-                            sizeClass="w-7 h-7"
-                            className="border-2 border-[#0b1b32]"
-                            fallbackClassName="bg-sky-400 text-[10px] font-bold text-[#0b1b32]"
-                          />
-                        );
-                      })}
-                      {members.length > 3 && (
-                        <div className="w-7 h-7 rounded-full bg-slate-700 border-2 border-[#0b1b32] flex items-center justify-center text-[10px] font-semibold text-white">
-                          +{members.length - 3}
-                        </div>
-                      )}
-                    </div>
+                    {!isGuest && (
+                      <div className="flex -space-x-2">
+                        {members.slice(0, 3).map((m, idx) => {
+                          const u = typeof m.user_id === 'object' ? m.user_id : m.user;
+                          const label = u?.firstName
+                            ? `${u.firstName} ${u.lastName || ''}`
+                            : u?.name || m.name || 'M';
+                          return (
+                            <UserAvatar
+                              key={m._id || idx}
+                              src={u?.profilePhoto}
+                              name={label}
+                              sizeClass="w-7 h-7"
+                              className="border-2 border-[#0b1b32]"
+                              fallbackClassName="bg-sky-400 text-[10px] font-bold text-[#0b1b32]"
+                            />
+                          );
+                        })}
+                        {members.length > 3 && (
+                          <div className="w-7 h-7 rounded-full bg-slate-700 border-2 border-[#0b1b32] flex items-center justify-center text-[10px] font-semibold text-white">
+                            +{members.length - 3}
+                          </div>
+                        )}
+                      </div>
+                    )}
                     <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                      {members.length} Club Members
+                      {club.memberCount ?? members.length} Club Members
                     </span>
                   </div>
 
+                  {/* Guest Join Club CTA -> Register page */}
+                  {isGuest && (
+                    <Link
+                      to="/register"
+                      className="bg-[#f0c05a] hover:bg-[#e5b347] text-[#0b1b32] text-xs font-bold px-5 py-2.5 rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer shadow-sm"
+                    >
+                      <UserPlus className="w-4 h-4" />
+                      Join Club
+                    </Link>
+                  )}
+
                   {/* Join Club / Joined Dropdown governed by CASL join/leave permissions */}
-                  {canEnrollInClub && (
+                  {!isGuest && canEnrollInClub && (
                     isMember ? (
                       <div className="relative" ref={memberMenuRef}>
                         <button
@@ -1999,6 +2041,8 @@ function ClubPage() {
           </div>
         </main>
       </div>
+
+      {isGuest && <Footer />}
 
       {/* ==================== UPLOAD MODALS (EDIT MODE ONLY) ==================== */}
       {canEdit && (

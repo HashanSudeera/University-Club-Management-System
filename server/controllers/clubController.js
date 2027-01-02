@@ -28,6 +28,7 @@ import {
   deleteStoredAsset,
   deleteReplacedAsset,
 } from "../utils/cloudinary.js";
+import { hasValidAuthToken } from "../middleware/authMiddleware.js";
 import mongoose from "mongoose";
 
 /** GET: http://localhost:4000/api/clubs/my-clubs
@@ -795,6 +796,74 @@ export const getClubById = async (req, res) => {
       clubData.gamificationScore = clubStats.gamificationScore;
       clubData.clubTier = clubStats.clubTier;
       clubData.scoreBreakdown = clubStats.scoreBreakdown;
+    }
+
+    // Guests only receive public club info, announcements, and upcoming events (no PII/posts/members)
+    if (!hasValidAuthToken(req)) {
+      if (clubData.status !== "approved" || clubData.isVisible === false) {
+        return res.status(404).json({ message: "Club not found" });
+      }
+      const startOfToday = new Date();
+      startOfToday.setHours(0, 0, 0, 0);
+
+      const upcomingEvents = (clubData.event || [])
+        .filter((ev) => {
+          if (!ev || String(ev.status || "").toLowerCase() === "completed") {
+            return false;
+          }
+          if (!ev.date) return true;
+          return new Date(ev.date) >= startOfToday;
+        })
+        .sort((a, b) => new Date(a.date || 0) - new Date(b.date || 0))
+        .map((ev) => ({
+          _id: ev._id,
+          event_id: ev.event_id,
+          club_id: ev.club_id,
+          title: ev.title,
+          date: ev.date,
+          location: ev.location,
+          poster_path: ev.poster_path,
+          capacity: ev.capacity,
+          participantCount: Array.isArray(ev.participants) ? ev.participants.length : 0,
+          participants: [],
+          status: ev.status,
+          type: ev.type,
+        }));
+
+      const publicAnnouncements = (clubData.announcement || [])
+        .filter(Boolean)
+        .map((a) => ({
+          _id: a._id,
+          title: a.title,
+          content: a.content,
+          message: a.message,
+          description: a.description,
+          category: a.category,
+          priority: a.priority,
+          publishedAt: a.publishedAt,
+          createdAt: a.createdAt,
+        }));
+
+      return res.status(200).json({
+        _id: clubData._id,
+        club_id: clubData.club_id,
+        club_name: clubData.club_name,
+        category: clubData.category,
+        description: clubData.description,
+        logo_path: clubData.logo_path,
+        banner_path: clubData.banner_path,
+        status: clubData.status,
+        isVisible: clubData.isVisible,
+        gamificationScore: clubData.gamificationScore,
+        clubTier: clubData.clubTier,
+        scoreBreakdown: clubData.scoreBreakdown,
+        section_order: ["announcements", "events"],
+        memberCount: Array.isArray(clubData.membership) ? clubData.membership.length : 0,
+        membership: [],
+        club_post: [],
+        announcement: publicAnnouncements,
+        event: upcomingEvents,
+      });
     }
 
     const memberUserIds = (clubData.membership || [])

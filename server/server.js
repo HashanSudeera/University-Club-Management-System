@@ -20,6 +20,7 @@ import announcementRoutes from "./routes/announcementRoutes.js";
 import notificationRoutes from "./routes/notificationRoutes.js";
 import universityAdminRoutes from "./routes/universityAdmin.js";
 import uploadRoutes from "./routes/uploadRoutes.js";
+import publicRoutes from "./routes/publicRoutes.js";
 
 const app = express();
 const httpServer = http.createServer(app);
@@ -53,6 +54,7 @@ app.use("/api/announcements", announcementRoutes);
 app.use("/api/notifications", notificationRoutes);
 app.use("/api/universityadmin", universityAdminRoutes);
 app.use("/api/upload", uploadRoutes);
+app.use("/api/public", publicRoutes);
 
 // Initialize Socket.IO with JWT auth
 initSocket(httpServer);

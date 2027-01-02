@@ -17,6 +17,7 @@ import {
   findEventByIdentifier,
   performEventRegistration,
 } from "./eventRegisterController.js";
+import { hasValidAuthToken } from "../middleware/authMiddleware.js";
 
 // ==========================================
 // 1. CREATE EVENT
@@ -123,8 +124,22 @@ export const getEventById = async (req, res) => {
     if (!event) {
       return res.status(404).json({ success: false, message: "Event not found" });
     }
+    const participantCount = Array.isArray(event.participants)
+      ? event.participants.length
+      : 0;
+
+    if (!hasValidAuthToken(req)) {
+      const publicEvent = event.toObject();
+      delete publicEvent.createdBy;
+      publicEvent.participants = [];
+      publicEvent.participantCount = participantCount;
+      return res.status(200).json({ success: true, data: publicEvent });
+    }
+
     await event.populate("participants", "user_id firstName lastName email profilePhoto");
-    return res.status(200).json({ success: true, data: event });
+    const eventObj = event.toObject();
+    eventObj.participantCount = participantCount;
+    return res.status(200).json({ success: true, data: eventObj });
   } catch (error) {
     return res.status(500).json({ success: false, message: error.message });
   }
