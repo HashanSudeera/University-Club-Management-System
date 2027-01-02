@@ -32,6 +32,8 @@ import {
   Lock
 } from 'lucide-react';
 
+import Navbar from '../components/Navbar.jsx';
+import Footer from '../components/Footer.jsx';
 import TopNavbar from '../components/Dashboard/TopNavbar.jsx';
 import SideNavbar from '../components/Dashboard/SideNavbar.jsx';
 import UserAvatar from '../components/UserAvatar.jsx';
@@ -44,7 +46,8 @@ const getPosterUrl = (path) => {
   if (
     path.startsWith('http://') ||
     path.startsWith('https://') ||
-    path.startsWith('data:')
+    path.startsWith('data:') ||
+    path.startsWith('blob:')
   ) {
     return path;
   }
@@ -101,6 +104,9 @@ const EventDetail = () => {
   const [posterPreview, setPosterPreview] = useState(null);
   const [deleting, setDeleting] = useState(false);
 
+  const token = auth?.accessToken || localStorage.getItem('token');
+  const isGuest = !auth?.user && !token;
+
   // Evaluate CASL permissions for this Event subject
   const eventSubject = useMemo(() => toEventSubject(event), [event]);
   const canUpdateEvent = event ? ability.can('update', eventSubject) : false;
@@ -116,6 +122,7 @@ const EventDetail = () => {
     const fetchEvent = async () => {
       try {
         const res = await axios.get(`http://localhost:4000/api/events/${id}`, {
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
           withCredentials: true,
         });
         setEvent(res.data.data);
@@ -127,7 +134,7 @@ const EventDetail = () => {
       }
     };
     fetchEvent();
-  }, [id]);
+  }, [id, token]);
 
   // Fetch approved Organizing Committee for this event (visible to all Club Members)
   useEffect(() => {
@@ -396,21 +403,33 @@ const EventDetail = () => {
   };
 
   return (
-    <div className="flex h-screen bg-slate-50 font-sans text-slate-900">
-      <SideNavbar />
+    <div
+      className={
+        isGuest
+          ? "min-h-screen flex flex-col bg-slate-50 font-sans text-slate-900"
+          : "flex flex-col h-screen bg-slate-50 font-sans text-slate-900 overflow-hidden"
+      }
+    >
+      {isGuest ? <Navbar /> : <TopNavbar />}
 
-      <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-        <TopNavbar />
+      <div
+        className={
+          isGuest
+            ? "flex flex-1 flex-col"
+            : "flex flex-1 min-h-0 flex-col md:flex-row overflow-hidden"
+        }
+      >
+        {!isGuest && <SideNavbar />}
 
-        <main className="flex-1 p-4 md:p-6 lg:p-8 overflow-y-auto">
+        <main className="flex-1 min-w-0 p-4 md:p-6 lg:p-8 overflow-y-auto">
           <div className="max-w-3xl mx-auto space-y-4">
 
             {/* Back Button */}
             <button
-              onClick={() => navigate('/events')}
+              onClick={() => navigate(isGuest ? '/' : '/events')}
               className="flex items-center gap-2 text-blue-900 font-semibold text-sm hover:underline cursor-pointer"
             >
-              <ArrowLeft size={16} /> Back to Events
+              <ArrowLeft size={16} /> {isGuest ? 'Back to Home' : 'Back to Events'}
             </button>
 
             {loading && <p className="text-center text-gray-500 py-12 font-medium">Loading event details...</p>}
@@ -485,7 +504,9 @@ const EventDetail = () => {
 
                     <div className="flex items-center gap-2.5">
                       <Users size={16} className="text-blue-600 shrink-0" />
-                      <span className="text-xs font-medium">{event.participants?.length || 0} / {event.capacity} registered</span>
+                      <span className="text-xs font-medium">
+                        {event.participantCount ?? event.participants?.length ?? 0} / {event.capacity} registered
+                      </span>
                     </div>
                   </div>
 
@@ -573,10 +594,11 @@ const EventDetail = () => {
                     const statusLower = String(event.status || 'Ongoing').toLowerCase();
                     const isCompleted = statusLower === 'completed';
                     const isPostponed = statusLower === 'postponed';
+                    const participantTotal = event.participantCount ?? event.participants?.length ?? 0;
                     const isFull =
                       typeof event.capacity === 'number' &&
                       event.capacity > 0 &&
-                      (event.participants?.length || 0) >= event.capacity;
+                      participantTotal >= event.capacity;
 
                     const activeRole = myRegistration?.participationRole || participationRole;
                     const activeCrewStatus = myRegistration?.crewStatus;
@@ -612,14 +634,14 @@ const EventDetail = () => {
                           {ticket ? (
                             <div className="space-y-3">
                               <img
-                                src={`http://localhost:4000${ticket}`}
+                                src={getPosterUrl(ticket)}
                                 alt="Event Ticket"
                                 className="mx-auto rounded-xl shadow-md border border-gray-200 max-w-sm w-full"
                               />
                               <div className="flex flex-wrap items-center justify-center gap-2.5">
                                 <button
                                   type="button"
-                                  onClick={() => handleDownloadTicket(`http://localhost:4000${ticket}`, `Pass-${event.title || 'Event'}.png`)}
+                                  onClick={() => handleDownloadTicket(getPosterUrl(ticket), `Pass-${event.title || 'Event'}.png`)}
                                   className="inline-flex items-center gap-2 bg-[#031428] text-white px-5 py-2.5 rounded-xl text-xs font-bold hover:bg-blue-900 transition-all shadow-sm active:scale-95 cursor-pointer"
                                 >
                                   <Download size={15} className="text-amber-400" /> Download Ticket Pass
@@ -646,7 +668,7 @@ const EventDetail = () => {
                       );
                     }
 
-                    if (canRegisterForEvent && event.type === 'register') {
+                    if ((canRegisterForEvent || isGuest) && event.type === 'register') {
                       if (isCompleted) {
                         return (
                           <div className="pt-2">
@@ -683,11 +705,13 @@ const EventDetail = () => {
                       return (
                         <div className="pt-2">
                           <button
-                            onClick={handleOpenRegisterModal}
+                            onClick={() =>
+                              isGuest ? navigate('/register') : handleOpenRegisterModal()
+                            }
                             className="w-full bg-[#031428] text-white py-3.5 rounded-xl font-bold text-sm hover:bg-blue-900 transition-all shadow-md hover:shadow-lg flex items-center justify-center gap-2 cursor-pointer"
                           >
                             <ClipboardCheck size={18} />
-                            Register for this Event
+                            {isGuest ? 'Register to Join this Event' : 'Register for this Event'}
                           </button>
                         </div>
                       );
@@ -697,8 +721,9 @@ const EventDetail = () => {
                   })()}
 
                   {/* ========================================================
-                      🌟 APPROVED ORGANIZING COMMITTEE (VISIBLE TO ALL MEMBERS)
+                      🌟 APPROVED ORGANIZING COMMITTEE (LOGGED-IN MEMBERS ONLY)
                   ======================================================== */}
+                  {!isGuest && (
                   <div className="pt-4 border-t border-slate-100 space-y-4">
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2.5">
@@ -771,6 +796,7 @@ const EventDetail = () => {
                       </div>
                     )}
                   </div>
+                  )}
 
                 </div>
               </div>
@@ -779,6 +805,8 @@ const EventDetail = () => {
           </div>
         </main>
       </div>
+
+      {isGuest && <Footer />}
 
       {/* ========================================================
           1. SPACIOUS & ICONIC EVENT REGISTRATION MODAL
@@ -1089,21 +1117,13 @@ const EventDetail = () => {
                 <X size={18} />
               </button>
 
-              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-[11px] font-black uppercase tracking-wider bg-amber-400/15 text-amber-300 border border-amber-400/30 backdrop-blur-md mb-3">
-                <SlidersHorizontal size={13} className="text-amber-400" />
-                <span>Organizer Management Console</span>
-              </div>
+              
 
               <h2 className="text-2xl md:text-3xl font-black tracking-tight text-white leading-tight">
                 Edit Event Details
               </h2>
 
-              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300/90 mt-2.5 pt-2.5 border-t border-white/10">
-                <span>Updating configuration for</span>
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-white/10 border border-white/15 text-amber-300 font-bold text-xs">
-                  {event?.title}
-                </span>
-              </div>
+              
             </div>
 
             {/* Modal Body Form */}

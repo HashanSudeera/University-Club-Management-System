@@ -155,14 +155,7 @@ function App() {
                 </PrivateRoute>
               }
             />
-            <Route
-              path="/club/:id"
-              element={
-                <PrivateRoute action="read" subject="Club">
-                  <ClubPage />
-                </PrivateRoute>
-              }
-            />
+            <Route path="/club/:id" element={<ClubPage />} />
             <Route
               path="/clubRegister"
               element={
@@ -246,14 +239,7 @@ function App() {
                 </PrivateRoute>
               }
             />
-            <Route
-              path="/events/:id"
-              element={
-                <PrivateRoute action="read" subject="Event">
-                  <EventDetail />
-                </PrivateRoute>
-              }
-            />
+            <Route path="/events/:id" element={<EventDetail />} />
             <Route
               path="/events/:id/participants"
               element={

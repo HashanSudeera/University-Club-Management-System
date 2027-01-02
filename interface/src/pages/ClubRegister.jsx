@@ -228,6 +228,17 @@ function ClubRegister() {
                   </p>
                 </div>
 
+                {isEditMode && existingClub?.rejectionFeedback && (
+                  <div className="bg-red-50 border border-red-200 border-l-4 border-l-red-600 text-red-900 p-4 rounded-xl mb-5">
+                    <p className="text-xs font-bold uppercase tracking-wider text-red-700 mb-1">
+                      Changes Requested by University Admin
+                    </p>
+                    <p className="text-sm leading-relaxed whitespace-pre-wrap">
+                      {existingClub.rejectionFeedback}
+                    </p>
+                  </div>
+                )}
+
                 {message && (
                   <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 p-3.5 rounded-xl mb-5 text-sm font-medium flex items-center gap-2">
                     <Check size={18} className="text-emerald-600 shrink-0" />

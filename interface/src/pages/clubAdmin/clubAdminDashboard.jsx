@@ -327,41 +327,67 @@ const ClubAdminDashboard = () => {
 
                         {/* Club Details */}
                         <div className="bg-[#031428] p-5 flex-1 flex flex-col justify-between text-white space-y-4">
-                          <div className="flex justify-between items-start gap-2">
-                            <div>
-                              <h3 className="text-lg md:text-xl font-bold leading-tight flex items-center gap-1.5">
-                                <span>{adminClub.club_name}</span>
-                                {adminClub.status === "approved" && (
-                                  <svg
-                                    viewBox="0 0 24 24"
-                                    className="w-5 h-5 shrink-0"
-                                    role="img"
-                                    aria-label="Verified Club"
-                                  >
-                                    <title>Verified Club</title>
-                                    <path
-                                      fill="#1D9BF0"
-                                      d="M22.25 12c0-1.43-.88-2.67-2.19-3.34.46-1.39.2-2.9-.81-3.91s-2.52-1.27-3.91-.81c-.66-1.31-1.91-2.19-3.34-2.19s-2.67.88-3.33 2.19c-1.4-.46-2.91-.2-3.92.81s-1.26 2.52-.8 3.91c-1.31.67-2.2 1.91-2.2 3.34s.89 2.67 2.2 3.34c-.46 1.39-.21 2.9.8 3.91s2.52 1.26 3.91.81c.67 1.31 1.91 2.19 3.34 2.19s2.68-.88 3.34-2.19c1.39.45 2.9.2 3.91-.81s1.27-2.52.81-3.91c1.31-.67 2.19-1.91 2.19-3.34z"
-                                    />
-                                    <path
-                                      fill="#ffffff"
-                                      d="M10.54 16.2L6.8 12.46l1.41-1.42 2.26 2.26 4.8-5.23 1.47 1.36-6.2 6.77z"
-                                    />
-                                  </svg>
+                          <div className="flex justify-between items-start gap-3">
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div className="w-12 h-12 rounded-full bg-white border-2 border-[#f0c05a]/50 shadow-sm overflow-hidden flex items-center justify-center shrink-0">
+                                {adminClub.logo_path ? (
+                                  <img
+                                    src={getImageUrl(adminClub.logo_path)}
+                                    alt={`${adminClub.club_name} logo`}
+                                    style={{
+                                      objectPosition: getImagePosition(
+                                        adminClub.logo_path
+                                      ),
+                                    }}
+                                    className="w-full h-full object-cover"
+                                  />
+                                ) : (
+                                  <span className="text-sm font-extrabold text-[#031428]">
+                                    {(adminClub.club_name || "CL")
+                                      .split(/\s+/)
+                                      .filter(Boolean)
+                                      .slice(0, 2)
+                                      .map((w) => w[0]?.toUpperCase())
+                                      .join("") || "CL"}
+                                  </span>
                                 )}
-                                {adminClub.status === "approved" &&
-                                  adminClub.isVisible === false && (
-                                    <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-amber-200 text-amber-900 px-2 py-0.5 rounded-full">
-                                      <EyeOff size={11} />
-                                      Hidden
-                                    </span>
-                                  )}
-                              </h3>
+                              </div>
 
-                              <p className="text-gray-300 text-xs md:text-sm mt-1 line-clamp-2">
-                                {adminClub.description ||
-                                  "No description provided."}
-                              </p>
+                              <div className="min-w-0">
+                                <h3 className="text-lg md:text-xl font-bold leading-tight flex items-center gap-1.5 flex-wrap">
+                                  <span>{adminClub.club_name}</span>
+                                  {adminClub.status === "approved" && (
+                                    <svg
+                                      viewBox="0 0 24 24"
+                                      className="w-5 h-5 shrink-0"
+                                      role="img"
+                                      aria-label="Verified Club"
+                                    >
+                                      <title>Verified Club</title>
+                                      <path
+                                        fill="#1D9BF0"
+                                        d="M22.25 12c0-1.43-.88-2.67-2.19-3.34.46-1.39.2-2.9-.81-3.91s-2.52-1.27-3.91-.81c-.66-1.31-1.91-2.19-3.34-2.19s-2.67.88-3.33 2.19c-1.4-.46-2.91-.2-3.92.81s-1.26 2.52-.8 3.91c-1.31.67-2.2 1.91-2.2 3.34s.89 2.67 2.2 3.34c-.46 1.39-.21 2.9.8 3.91s2.52 1.26 3.91.81c.67 1.31 1.91 2.19 3.34 2.19s2.68-.88 3.34-2.19c1.39.45 2.9.2 3.91-.81s1.27-2.52.81-3.91c1.31-.67 2.19-1.91 2.19-3.34z"
+                                      />
+                                      <path
+                                        fill="#ffffff"
+                                        d="M10.54 16.2L6.8 12.46l1.41-1.42 2.26 2.26 4.8-5.23 1.47 1.36-6.2 6.77z"
+                                      />
+                                    </svg>
+                                  )}
+                                  {adminClub.status === "approved" &&
+                                    adminClub.isVisible === false && (
+                                      <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-amber-200 text-amber-900 px-2 py-0.5 rounded-full">
+                                        <EyeOff size={11} />
+                                        Hidden
+                                      </span>
+                                    )}
+                                </h3>
+
+                                <p className="text-gray-300 text-xs md:text-sm mt-1 line-clamp-2">
+                                  {adminClub.description ||
+                                    "No description provided."}
+                                </p>
+                              </div>
                             </div>
 
                             <span className="bg-[#f0c05a] text-[#031428] px-3.5 py-1 rounded text-xs font-bold shrink-0">
@@ -370,21 +396,6 @@ const ClubAdminDashboard = () => {
                           </div>
 
                           {/* Member Count */}
-                          <div className="flex items-center gap-3 py-1">
-                            <div className="w-10 h-10 bg-[#899bb1] rounded-lg flex items-center justify-center text-[#031428] shrink-0">
-                              <Users size={20} strokeWidth={2.2} />
-                            </div>
-
-                            <div>
-                              <span className="text-[11px] text-gray-300 uppercase tracking-wider block font-semibold leading-none">
-                                Member Count
-                              </span>
-
-                              <span className="text-base md:text-lg font-bold text-[#f0c05a] leading-tight">
-                                {adminClub.membership?.length || 0} Students
-                              </span>
-                            </div>
-                          </div>
 
                           {/* Approval Status (only shown for pending/rejected clubs) */}
                           {adminClub.status !== "approved" && (
@@ -433,10 +444,21 @@ const ClubAdminDashboard = () => {
                           {/* Rejected Club - Edit and Resubmit */}
                           {adminClub.status === "rejected" && (
                             <div className="space-y-3">
-                              <p className="text-red-300 text-sm text-center">
-                                This club request was rejected. You can edit and
-                                resubmit your club.
-                              </p>
+                              {adminClub.rejectionFeedback ? (
+                                <div className="rounded-lg bg-red-950/60 border border-red-400/40 p-3 text-left">
+                                  <p className="text-[11px] font-bold uppercase tracking-wider text-red-300 mb-1">
+                                    University Admin Feedback
+                                  </p>
+                                  <p className="text-xs text-red-100 leading-relaxed whitespace-pre-wrap">
+                                    {adminClub.rejectionFeedback}
+                                  </p>
+                                </div>
+                              ) : (
+                                <p className="text-red-300 text-sm text-center">
+                                  This club request was rejected. You can edit and
+                                  resubmit your club.
+                                </p>
+                              )}
 
                               <Link
                                 to="/clubRegister"

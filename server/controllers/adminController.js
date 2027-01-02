@@ -9,6 +9,7 @@ import {
   createAndEmitNotification,
   notifyUsers,
 } from "../utils/notify.js";
+import { deleteStoredAsset } from "../utils/cloudinary.js";
 
 // Get User Statistics
 export const getUserStats = async (req, res) => {
@@ -111,7 +112,12 @@ export const approveClubRequest = async (req, res) => {
         status: "pending",
       },
       {
-        $set: { status: "approved", isVisible: true },
+        $set: {
+          status: "approved",
+          isVisible: true,
+          rejectionFeedback: "",
+          reviewedAt: new Date(),
+        },
       },
       {
         new: true,
@@ -158,6 +164,14 @@ export const approveClubRequest = async (req, res) => {
 export const rejectClubRequest = async (req, res) => {
   try {
     const { clubId } = req.params;
+    const feedback = String(req.body?.feedback || "").trim();
+
+    if (!feedback) {
+      return res.status(400).json({
+        success: false,
+        message: "Please provide feedback explaining what changes are needed for approval.",
+      });
+    }
 
     const club = await Club.findOneAndUpdate(
       {
@@ -165,7 +179,11 @@ export const rejectClubRequest = async (req, res) => {
         status: "pending",
       },
       {
-        $set: { status: "rejected" },
+        $set: {
+          status: "rejected",
+          rejectionFeedback: feedback,
+          reviewedAt: new Date(),
+        },
       },
       {
         new: true,
@@ -187,7 +205,7 @@ export const rejectClubRequest = async (req, res) => {
         clubId: club._id,
         type: "CLUB_REJECTED",
         title: "Club Request Rejected",
-        message: `Your club "${club.club_name}" was rejected. You can edit and resubmit it from your dashboard.`,
+        message: `Your club "${club.club_name}" needs changes: ${feedback}`,
         link: "/dashboard",
         referenceId: club._id,
       }).catch((err) => console.error("Rejection notify error:", err));
@@ -195,7 +213,7 @@ export const rejectClubRequest = async (req, res) => {
 
     return res.status(200).json({
       success: true,
-      message: "Club rejected successfully",
+      message: "Club rejected with feedback successfully",
       data: club,
     });
   } catch (error) {
@@ -306,6 +324,9 @@ export const deleteClubByAdmin = async (req, res) => {
     const memberDocs = await Membership.find({ club_id: club._id })
       .select("user_id")
       .lean();
+    const clubPosts = club.club_post?.length
+      ? await ClubPost.find({ _id: { $in: club.club_post } }).select("post_image").lean()
+      : [];
     const affectedUserIds = [
       ...(club.createdBy ? [club.createdBy] : []),
       ...memberDocs.map((m) => m.user_id),
@@ -323,6 +344,11 @@ export const deleteClubByAdmin = async (req, res) => {
     ]);
 
     await Club.findByIdAndDelete(club._id);
+    await Promise.all([
+      deleteStoredAsset(club.logo_path),
+      deleteStoredAsset(club.banner_path),
+      ...clubPosts.map((p) => deleteStoredAsset(p.post_image)),
+    ]);
 
     notifyUsers(affectedUserIds, {
       senderId: req.user?.id,

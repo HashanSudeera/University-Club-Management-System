@@ -1,5 +1,7 @@
 import cron from "node-cron";
 import Event from "../models/Event.js";
+import EventRegister from "../models/EventRegister.js";
+import { deleteFromCloudinary, isCloudinaryUrl } from "./cloudinary.js";
 
 // Automatically complete past events
 export const updateCompletedEvents = async () => {

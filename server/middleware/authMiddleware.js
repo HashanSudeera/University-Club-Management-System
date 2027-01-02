@@ -102,6 +102,23 @@ export const authorize = (action, subjectArg, deniedMessage = "Access denied") =
 };
 
 /**
+ * Returns true if the request carries a valid Bearer access token.
+ * Used on public endpoints to serve sanitized payloads to guests.
+ */
+export const hasValidAuthToken = (req) => {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith("Bearer ")) return false;
+  const token = authHeader.split(" ")[1];
+  if (!token) return false;
+  try {
+    jwt.verify(token, ACCESS_TOKEN_SECRET);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/**
  * Legacy role-list check retained for compatibility where needed.
  */
 export const verifyRole = (...roles) => {
