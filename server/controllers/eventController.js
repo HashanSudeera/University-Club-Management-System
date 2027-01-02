@@ -7,9 +7,17 @@ import { recalculateClubGamification } from "../utils/clubGamification.js";
 import { defineAbilityFor, toClubSubject, toEventSubject } from "../rbac/ability.js";
 import { notifyClubMembers } from "../utils/notify.js";
 import {
+  CLOUDINARY_FOLDERS,
+  uploadMulterFileToCloudinary,
+  uploadImageValueToCloudinary,
+  deleteStoredAsset,
+  deleteReplacedAsset,
+} from "../utils/cloudinary.js";
+import {
   findEventByIdentifier,
   performEventRegistration,
 } from "./eventRegisterController.js";
+import { hasValidAuthToken } from "../middleware/authMiddleware.js";
 
 // ==========================================
 // 1. CREATE EVENT
@@ -47,8 +55,8 @@ export const createEvent = async (req, res) => {
     }
 
     const poster_path = req.file
-      ? `/uploads/events/${req.file.filename}`
-      : req.body.poster_path;
+      ? await uploadMulterFileToCloudinary(req.file, CLOUDINARY_FOLDERS.EVENT_POSTER)
+      : await uploadImageValueToCloudinary(req.body.poster_path, CLOUDINARY_FOLDERS.EVENT_POSTER);
 
     const event_id = await getNextSequence("event_id", "EVT");
 
@@ -116,8 +124,22 @@ export const getEventById = async (req, res) => {
     if (!event) {
       return res.status(404).json({ success: false, message: "Event not found" });
     }
+    const participantCount = Array.isArray(event.participants)
+      ? event.participants.length
+      : 0;
+
+    if (!hasValidAuthToken(req)) {
+      const publicEvent = event.toObject();
+      delete publicEvent.createdBy;
+      publicEvent.participants = [];
+      publicEvent.participantCount = participantCount;
+      return res.status(200).json({ success: true, data: publicEvent });
+    }
+
     await event.populate("participants", "user_id firstName lastName email profilePhoto");
-    return res.status(200).json({ success: true, data: event });
+    const eventObj = event.toObject();
+    eventObj.participantCount = participantCount;
+    return res.status(200).json({ success: true, data: eventObj });
   } catch (error) {
     return res.status(500).json({ success: false, message: error.message });
   }
@@ -144,8 +166,19 @@ export const updateEvent = async (req, res) => {
       });
     }
 
+    const previousPoster = existingEvent.poster_path;
+    const posterWasUpdated = Boolean(req.file || updates.poster_path !== undefined);
+
     if (req.file) {
-      updates.poster_path = `/uploads/events/${req.file.filename}`;
+      updates.poster_path = await uploadMulterFileToCloudinary(
+        req.file,
+        CLOUDINARY_FOLDERS.EVENT_POSTER
+      );
+    } else if (updates.poster_path !== undefined) {
+      updates.poster_path = await uploadImageValueToCloudinary(
+        updates.poster_path,
+        CLOUDINARY_FOLDERS.EVENT_POSTER
+      );
     }
 
     if (updates.custom_fields && typeof updates.custom_fields === "string") {
@@ -156,6 +189,10 @@ export const updateEvent = async (req, res) => {
       new: true,
       runValidators: true,
     });
+
+    if (posterWasUpdated) {
+      await deleteReplacedAsset(previousPoster, updatedEvent.poster_path);
+    }
 
     return res.status(200).json({ success: true, data: updatedEvent });
   } catch (error) {
@@ -182,6 +219,16 @@ export const deleteEvent = async (req, res) => {
         message: "Access denied. Only the organizing Club Admin or University Admin can delete this event.",
       });
     }
+
+    const registrations = await EventRegister.find({ event_id: existingEvent._id })
+      .select("ticket_path")
+      .lean();
+    for (const reg of registrations) {
+      if (reg.ticket_path) {
+        await deleteStoredAsset(reg.ticket_path);
+      }
+    }
+    await deleteStoredAsset(existingEvent.poster_path);
 
     await Event.findByIdAndDelete(existingEvent._id);
     await EventRegister.deleteMany({ event_id: existingEvent._id });

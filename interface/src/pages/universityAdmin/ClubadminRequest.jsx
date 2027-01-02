@@ -31,6 +31,9 @@ const ClubAdminRequests = () => {
   const [clubsLoading, setClubsLoading] = useState(false);
   const [error, setError] = useState("");
   const [selectedClub, setSelectedClub] = useState(null);
+  const [confirmAction, setConfirmAction] = useState(null); // null | 'approve' | 'reject'
+  const [rejectionFeedback, setRejectionFeedback] = useState("");
+  const [feedbackError, setFeedbackError] = useState("");
   const [clubToDelete, setClubToDelete] = useState(null);
   const [togglingClubId, setTogglingClubId] = useState(null);
   const [deletingClub, setDeletingClub] = useState(false);
@@ -172,43 +175,82 @@ const ClubAdminRequests = () => {
     }
   };
 
-  // Approve or Reject club request
-  const handleClubAction = async (action) => {
-    if (!selectedClub) return;
+  const openConfirmModal = (action) => {
+    setConfirmAction(action);
+    setRejectionFeedback("");
+    setFeedbackError("");
+  };
 
+  const closeConfirmModal = () => {
+    if (actionLoading) return;
+    setConfirmAction(null);
+    setRejectionFeedback("");
+    setFeedbackError("");
+  };
+
+  // Close confirmation modal on Escape key
+  useEffect(() => {
+    if (!confirmAction) return;
+    const handleKeyDown = (e) => {
+      if (e.key === "Escape" && !actionLoading) {
+        setConfirmAction(null);
+        setRejectionFeedback("");
+        setFeedbackError("");
+      }
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [confirmAction, actionLoading]);
+
+  // Approve or Reject club request via custom modal
+  const handleConfirmClubAction = async (e) => {
+    if (e) e.preventDefault();
+    if (!selectedClub || !confirmAction) return;
+
+    const action = confirmAction;
     const actionText = action === "approve" ? "approve" : "reject";
-    const confirmed = window.confirm(
-      `Are you sure you want to ${actionText} this club request?`
-    );
+    const trimmedFeedback = rejectionFeedback.trim();
 
-    if (!confirmed) return;
+    if (action === "reject" && !trimmedFeedback) {
+      setFeedbackError(
+        "Please enter feedback explaining what changes are needed for approval."
+      );
+      return;
+    }
 
     try {
       setActionLoading(true);
       setError("");
+      setFeedbackError("");
 
       await api.patch(
         `/api/admin/club-requests/${selectedClub._id}/${action}`,
-        {},
+        action === "reject" ? { feedback: trimmedFeedback } : {},
         authConfig(accessToken)
       );
 
       const clubName = selectedClub.club_name;
+      setConfirmAction(null);
+      setRejectionFeedback("");
       setSelectedClub(null);
 
       showToast(
         action === "approve"
           ? `${clubName} has been approved successfully!`
-          : `${clubName} has been rejected.`,
+          : `${clubName} has been rejected with feedback sent to the Club Admin.`,
         action === "approve" ? "success" : "error"
       );
 
       await Promise.all([fetchRequests(), fetchAllClubs()]);
     } catch (err) {
-      setError(
+      const msg =
         err.response?.data?.message ||
-          `Unable to ${actionText} this club request.`
-      );
+        `Unable to ${actionText} this club request.`;
+      if (action === "reject") {
+        setFeedbackError(msg);
+      } else {
+        setError(msg);
+      }
     } finally {
       setActionLoading(false);
     }
@@ -737,27 +779,197 @@ const ClubAdminRequests = () => {
                   {/* Approve / Reject Buttons */}
                   <div className="flex flex-col sm:flex-row justify-end gap-3 pt-3 border-t border-gray-100">
                     <button
-                      onClick={() => handleClubAction("reject")}
+                      type="button"
+                      onClick={() => openConfirmModal("reject")}
                       disabled={actionLoading}
                       className="inline-flex items-center justify-center gap-2 rounded-lg bg-red-600 text-white px-5 py-2.5 font-semibold hover:bg-red-700 disabled:opacity-50 cursor-pointer"
                     >
-                      <Trash2 size={17} />
-                      {actionLoading ? "Please wait..." : "Reject"}
+                      <X size={17} />
+                      Reject Request
                     </button>
 
                     <button
-                      onClick={() => handleClubAction("approve")}
+                      type="button"
+                      onClick={() => openConfirmModal("approve")}
                       disabled={actionLoading}
                       className="inline-flex items-center justify-center gap-2 rounded-lg bg-green-600 text-white px-5 py-2.5 font-semibold hover:bg-green-700 disabled:opacity-50 cursor-pointer"
                     >
                       <Check size={18} />
-                      {actionLoading ? "Please wait..." : "Approve Club"}
+                      Approve Club
                     </button>
                   </div>
                 </div>
               )
             )}
           </section>
+        </div>
+      )}
+
+      {/* Approve / Reject Confirmation Modal (replaces browser alert) */}
+      {confirmAction && selectedClub && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="club-action-modal-title"
+          className="fixed inset-0 z-110 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={closeConfirmModal}
+        >
+          <form
+            onSubmit={handleConfirmClubAction}
+            className="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Modal Header */}
+            <div
+              className={`px-6 py-4 flex items-center justify-between gap-3 border-b ${
+                confirmAction === "approve"
+                  ? "bg-emerald-50 border-emerald-100"
+                  : "bg-red-50 border-red-100"
+              }`}
+            >
+              <div className="flex items-center gap-3">
+                <div
+                  className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${
+                    confirmAction === "approve"
+                      ? "bg-emerald-100 text-emerald-700"
+                      : "bg-red-100 text-red-600"
+                  }`}
+                >
+                  {confirmAction === "approve" ? (
+                    <Check size={20} strokeWidth={2.5} />
+                  ) : (
+                    <AlertTriangle size={20} />
+                  )}
+                </div>
+                <div>
+                  <h3
+                    id="club-action-modal-title"
+                    className="text-lg font-bold text-[#0b192c] leading-tight"
+                  >
+                    {confirmAction === "approve"
+                      ? "Approve Club Request"
+                      : "Reject Club Request"}
+                  </h3>
+                  <p className="text-xs text-slate-600 mt-0.5 truncate max-w-[260px]">
+                    {selectedClub.club_name}
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={closeConfirmModal}
+                disabled={actionLoading}
+                aria-label="Close confirmation modal"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-white/70 cursor-pointer disabled:opacity-50"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {/* Modal Body */}
+            <div className="p-6 space-y-4">
+              {confirmAction === "approve" ? (
+                <p className="text-sm text-slate-600 leading-relaxed">
+                  Are you sure you want to approve{" "}
+                  <span className="font-bold text-[#0b192c]">
+                    {selectedClub.club_name}
+                  </span>
+                  ? It will become verified and visible to all students on Club
+                  Explore immediately, and the Club Admin will be notified.
+                </p>
+              ) : (
+                <div className="space-y-2.5">
+                  <p className="text-sm text-slate-600 leading-relaxed">
+                    Tell{" "}
+                    <span className="font-bold text-[#0b192c]">
+                      {adminName(selectedClub.createdBy)}
+                    </span>{" "}
+                    what changes are required for{" "}
+                    <span className="font-bold text-[#0b192c]">
+                      {selectedClub.club_name}
+                    </span>{" "}
+                    to be approved.
+                  </p>
+
+                  <div>
+                    <label
+                      htmlFor="rejection-feedback"
+                      className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5"
+                    >
+                      Feedback / Required Changes{" "}
+                      <span className="text-red-500">*</span>
+                    </label>
+                    <textarea
+                      id="rejection-feedback"
+                      rows={4}
+                      maxLength={500}
+                      autoFocus
+                      value={rejectionFeedback}
+                      onChange={(e) => {
+                        setRejectionFeedback(e.target.value);
+                        if (feedbackError) setFeedbackError("");
+                      }}
+                      placeholder="e.g. Please provide a clearer description of club goals, upload a higher-resolution logo, and verify the club category."
+                      className={`w-full rounded-xl border p-3 text-sm text-slate-800 placeholder-slate-400 resize-none focus:outline-none focus:ring-2 transition-all ${
+                        feedbackError
+                          ? "border-red-400 bg-red-50/40 focus:ring-red-200 focus:border-red-500"
+                          : "border-slate-200 bg-slate-50 focus:bg-white focus:ring-red-100 focus:border-red-400"
+                      }`}
+                    />
+                    <div className="flex items-center justify-between gap-2 mt-1">
+                      {feedbackError ? (
+                        <p className="text-xs font-medium text-red-600">
+                          {feedbackError}
+                        </p>
+                      ) : (
+                        <span className="text-[11px] text-slate-400">
+                          Sent directly to the Club Admin via notification &amp;
+                          dashboard.
+                        </span>
+                      )}
+                      <span className="text-[11px] text-slate-400 shrink-0">
+                        {rejectionFeedback.length}/500
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Actions */}
+              <div className="flex justify-end gap-2.5 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={closeConfirmModal}
+                  disabled={actionLoading}
+                  className="px-4 py-2 rounded-lg text-sm font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 cursor-pointer disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={actionLoading}
+                  className={`inline-flex items-center gap-1.5 px-5 py-2 rounded-lg text-sm font-semibold text-white cursor-pointer disabled:opacity-50 transition-colors ${
+                    confirmAction === "approve"
+                      ? "bg-emerald-600 hover:bg-emerald-700"
+                      : "bg-red-600 hover:bg-red-700"
+                  }`}
+                >
+                  {confirmAction === "approve" ? (
+                    <>
+                      <Check size={16} />
+                      {actionLoading ? "Approving..." : "Confirm Approval"}
+                    </>
+                  ) : (
+                    <>
+                      <X size={16} />
+                      {actionLoading ? "Rejecting..." : "Confirm Rejection"}
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          </form>
         </div>
       )}
 

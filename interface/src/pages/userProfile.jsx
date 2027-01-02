@@ -721,6 +721,7 @@ function UserProfile() {
         onClose={() => setShowPhotoModal(false)}
         title="Update Profile Photo"
         previewVariant="logo"
+        folder="user-avatar"
         initialImage={readOnly.photo}
         onSelectImage={handlePhotoUpload}
       />

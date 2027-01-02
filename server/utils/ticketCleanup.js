@@ -3,6 +3,7 @@ import fs from "fs";
 import path from "path";
 import Event from "../models/Event.js";
 import EventRegister from "../models/EventRegister.js";
+import { deleteFromCloudinary, isCloudinaryUrl } from "./cloudinary.js";
 
 // Function to clean up expired tickets and orphaned files
 export const cleanExpiredTickets = async () => {
@@ -19,12 +20,17 @@ export const cleanExpiredTickets = async () => {
 
       for (const reg of registrations) {
         if (reg.ticket_path) {
-          const fileName = path.basename(reg.ticket_path);
-          const filePath = path.join(process.cwd(), "tickets", fileName);
+          if (isCloudinaryUrl(reg.ticket_path)) {
+            await deleteFromCloudinary(reg.ticket_path);
+            console.log(`[CRON] Deleted expired Cloudinary ticket: ${reg.eventReg_id || reg._id}`);
+          } else {
+            const fileName = path.basename(reg.ticket_path);
+            const filePath = path.join(process.cwd(), "tickets", fileName);
 
-          if (fs.existsSync(filePath)) {
-            fs.unlinkSync(filePath);
-            console.log(`[CRON] Deleted expired ticket file: ${fileName}`);
+            if (fs.existsSync(filePath)) {
+              fs.unlinkSync(filePath);
+              console.log(`[CRON] Deleted expired ticket file: ${fileName}`);
+            }
           }
         }
       }
