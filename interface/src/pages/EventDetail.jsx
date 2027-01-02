@@ -1117,21 +1117,13 @@ const EventDetail = () => {
                 <X size={18} />
               </button>
 
-              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-[11px] font-black uppercase tracking-wider bg-amber-400/15 text-amber-300 border border-amber-400/30 backdrop-blur-md mb-3">
-                <SlidersHorizontal size={13} className="text-amber-400" />
-                <span>Organizer Management Console</span>
-              </div>
+              
 
               <h2 className="text-2xl md:text-3xl font-black tracking-tight text-white leading-tight">
                 Edit Event Details
               </h2>
 
-              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300/90 mt-2.5 pt-2.5 border-t border-white/10">
-                <span>Updating configuration for</span>
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-white/10 border border-white/15 text-amber-300 font-bold text-xs">
-                  {event?.title}
-                </span>
-              </div>
+              
             </div>
 
             {/* Modal Body Form */}

@@ -305,30 +305,7 @@ const EventList = () => {
                 <div className="space-y-6">
 
                   {/* Executive Banner when viewing "My Events" */}
-                  {activeTab === 'my-events' && (
-                    <div className="bg-gradient-to-r from-[#031428] via-[#072142] to-[#031428] text-white rounded-2xl px-6 py-4 border border-blue-900/60 shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                      <div className="flex items-center gap-3.5">
-                        <div className="w-10 h-10 rounded-xl bg-amber-400/15 border border-amber-400/30 flex items-center justify-center shrink-0">
-                          <Crown size={19} className="text-amber-400" />
-                        </div>
-                        <div>
-                          <h2 className="text-sm md:text-base font-extrabold tracking-tight text-white">
-                            Your Managed Events
-                          </h2>
-                          <p className="text-xs text-slate-300">
-                            Events created by you or assigned to your club
-                          </p>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-2.5 self-start sm:self-auto">
-                        <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-bold bg-white/10 border border-white/15 text-amber-300">
-                          <ShieldCheck size={13} className="text-amber-400" />
-                          <span>{myEvents.length} Owned {myEvents.length === 1 ? 'Event' : 'Events'}</span>
-                        </span>
-                      </div>
-                    </div>
-                  )}
+          
 
                   {/* ========================================================
                       🌟 EXECUTIVE DISCOVERY & LIVE EVENT FILTER BAR
